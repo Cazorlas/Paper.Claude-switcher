@@ -706,7 +706,7 @@ fn render_account_table(f: &mut Frame, app: &mut App, area: Rect) {
     }
     constraints.push(Constraint::Length(12)); // 7d reset
     if show_reset {
-        constraints.push(Constraint::Length(16)); // session-limit reset ("next 10-12 09:00")
+        constraints.push(Constraint::Length(18)); // resets left ("1 (12-11) +1 Fable")
     }
     constraints.push(Constraint::Length(16)); // plan until ("ends ~10-20")
 

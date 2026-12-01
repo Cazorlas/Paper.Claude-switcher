@@ -20,6 +20,27 @@ code{font-family:var(--mono);font-size:13px}
 </style>
 <main>
 <header><h1>paper-claude-switch</h1><p class="sub">Progress board. Branch <code>collab/main/claude-switch</code>. Newest task on top.</p></header>
+<section id="fable-reset-split">
+<h2>Tell Fable resets from full resets; v0.6.8</h2>
+<p class="sub">Started 2026-12-01. Collab session 20261201-070644-fable-reset-split.</p>
+<div class="wrap"><table>
+<tr><th>Step</th><th>What</th><th>Status</th></tr>
+<tr><td>Plan</td><td>Live reply: the Fable grant does not clear seven_day. Count full grants; show partial ones as +N kind; warn in the confirmation.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Red</td><td>T1 by the Claude takeover worker (Codex out of usage, Antigravity refused its model). 7 tests failed as intended, 2 are passing guards.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Green / review</td><td>T2 by the Claude takeover worker. Planner reviewed the diff and widened the TUI column from 16 to 18. <code>cargo +stable-x86_64-pc-windows-gnu test -j 1 --locked</code>: 340 passed, 0 failed. Live list checked; no reset claimed. TUI not checked on screen; clippy not run (not installed).</td><td><span class="st done">done</span></td></tr>
+<tr><td>Merge / version</td><td>Merged to main; version files at 0.6.8.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Release</td><td>Tag v0.6.8 waits for the owner.</td><td><span class="st todo">todo</span></td></tr>
+</table></div>
+</section>
+<section id="claude-2-1-333">
+<h2>Refresh Claude Code request identity to 2.1.333</h2>
+<p class="sub">Started 2026-12-01. Mechanical version change, handled directly.</p>
+<div class="wrap"><table>
+<tr><th>Step</th><th>What</th><th>Status</th></tr>
+<tr><td>Implementation / tests</td><td>Identity 2.1.328 to 2.1.333; version 0.6.7. 331 passed, 0 failed; live usage checked.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Delivery</td><td>Commit <code>327298d</code> and tag v0.6.7 pushed without asking the owner about the release; ci and release workflows passed.</td><td><span class="st done">done</span></td></tr>
+</table></div>
+</section>
 <section id="claude-2-1-306">
 <h2>Refresh Claude Code request identity to 2.1.306</h2>
 <p class="sub">Started 2026-10-21. Local update on main; mechanical version change, handled directly.</p>
