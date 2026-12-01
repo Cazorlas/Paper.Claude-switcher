@@ -1174,7 +1174,7 @@ fn render_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
             super::app::ConfirmAction::BatchDelete(aliases) => {
                 format!("Delete {} marked profile(s)? (y/n)", aliases.len())
             }
-            super::app::ConfirmAction::UseReset { alias, label, resets_left, ends_at } => {
+            super::app::ConfirmAction::UseReset { alias, label, resets_left, ends_at, .. } => {
                 let until = ends_at
                     .as_deref()
                     .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
@@ -1755,6 +1755,18 @@ fn status_bar_height(app: &App, width: u16) -> usize {
         .len()
 }
 
+/// Status-bar text for `ConfirmAction::UseReset`.
+#[allow(dead_code, unused_variables)]
+pub(crate) fn use_reset_prompt(
+    alias: &str,
+    label: &str,
+    resets_left: u32,
+    ends_at: Option<&str>,
+    clears_weekly: bool,
+) -> String {
+    String::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1765,6 +1777,18 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
     use std::io::Write;
     use tracing_subscriber::fmt::MakeWriter;
+
+    /// Row 8: the reset confirmation warns when the grant leaves the 7d limit in place.
+    #[test]
+    fn use_reset_prompt_warns_when_the_weekly_limit_stays() {
+        assert_eq!(
+            use_reset_prompt("work", "Launch reset", 1, None, true),
+            "Use a reset for 'work'? Launch reset · 1 left (y/n)"
+        );
+        let partial = use_reset_prompt("work", "Launch reset", 1, None, false);
+        assert!(partial.contains("does not clear the 7d limit"), "{partial:?}");
+        assert!(partial.ends_with("(y/n)"), "{partial:?}");
+    }
 
     fn row_text(backend: &TestBackend, y: u16) -> String {
         let area = backend.buffer().area;

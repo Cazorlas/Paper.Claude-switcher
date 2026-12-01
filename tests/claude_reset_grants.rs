@@ -165,6 +165,102 @@ fn no_usable_grant_when_it_is_spent_paused_ended_or_not_named() {
     assert_eq!(usable_reset_grant(None, Some("g2"), now), None, "no grants");
 }
 
+// Full resets clear the weekly limit; Fable-only (partial) resets do not.
+
+const FULL_LABEL: &str = "One full limit reset (November 2026)";
+const FABLE_LABEL: &str =
+    "New model launch: one Fable reset for Max, Team Premium and Enterprise Premium";
+
+fn typed_grant(
+    label: &str,
+    clears: &[&str],
+    left: u32,
+    ends_at: Option<&str>,
+    usable_now: bool,
+) -> ResetGrant {
+    ResetGrant {
+        id: String::new(),
+        paused: false,
+        clears: clears.iter().map(|c| (*c).to_owned()).collect(),
+        label: label.into(),
+        resets_left: left,
+        resets_total: left.max(1),
+        ends_at: ends_at.map(str::to_owned),
+        usable_now,
+    }
+}
+
+fn full(left: u32, ends_at: Option<&str>, usable_now: bool) -> ResetGrant {
+    typed_grant(
+        FULL_LABEL,
+        &["five_hour", "seven_day", "seven_day_overage_included"],
+        left,
+        ends_at,
+        usable_now,
+    )
+}
+
+fn fable(left: u32, ends_at: Option<&str>, usable_now: bool) -> ResetGrant {
+    typed_grant(FABLE_LABEL, &["five_hour", "seven_day_overage_included"], left, ends_at, usable_now)
+}
+
+/// Row 1: the date comes only from full grants.
+#[test]
+fn fable_resets_are_counted_apart_and_their_date_is_not_shown() {
+    let grants = [
+        full(1, Some("2099-12-10T12:00:00+00:00"), true),
+        fable(1, Some("2099-03-09T12:00:00+00:00"), true),
+    ];
+    assert_eq!(resets_label(Some(&grants), None), ("1 (12-10) +1 Fable".to_string(), true));
+}
+
+/// Row 2
+#[test]
+fn a_fable_reset_left_with_no_full_one_and_none_usable() {
+    let grants = [full(0, None, false), fable(1, None, false)];
+    assert_eq!(resets_label(Some(&grants), None), ("0 +1 Fable".to_string(), false));
+}
+
+/// Row 3
+#[test]
+fn a_usable_fable_reset_with_no_full_one() {
+    let grants = [full(0, None, false), fable(1, None, true)];
+    assert_eq!(resets_label(Some(&grants), None), ("0 +1 Fable".to_string(), true));
+}
+
+/// Row 4
+#[test]
+fn a_partial_grant_without_fable_in_its_label_is_called_partial() {
+    let grants = [typed_grant("bonus", &["five_hour"], 2, None, true)];
+    assert_eq!(resets_label(Some(&grants), None), ("0 +2 partial".to_string(), true));
+}
+
+/// Row 5
+#[test]
+fn a_used_up_partial_grant_is_not_shown() {
+    let grants = [full(1, None, true), fable(0, None, false)];
+    assert_eq!(resets_label(Some(&grants), None), ("1".to_string(), true));
+}
+
+/// Row 6
+#[test]
+fn clears_weekly_tells_full_grants_from_partial_ones() {
+    assert!(full(1, None, true).clears_weekly(), "full grant");
+    assert!(!fable(1, None, true).clears_weekly(), "Fable grant");
+    let legacy = typed_grant("launch reset", &[], 1, None, true);
+    assert!(legacy.clears_weekly(), "no clears field counts as full");
+}
+
+/// Row 7
+#[test]
+fn an_expired_partial_grant_is_not_shown() {
+    let grants = [
+        typed_grant("bonus", &["five_hour"], 1, Some("2000-01-01T12:00:00+00:00"), true),
+        full(1, None, true),
+    ];
+    assert_eq!(resets_label(Some(&grants), None), ("1".to_string(), true));
+}
+
 #[test]
 fn request_ids_are_32_hex_characters_and_differ() {
     let (a, b) = (new_request_id(), new_request_id());

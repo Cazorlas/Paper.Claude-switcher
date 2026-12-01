@@ -140,6 +140,7 @@ pub enum ConfirmAction {
         label: String,
         resets_left: u32,
         ends_at: Option<String>,
+        clears_weekly: bool,
     },
 }
 
@@ -973,6 +974,7 @@ impl App {
             label: grant.label.clone(),
             resets_left: grant.resets_left,
             ends_at: grant.ends_at.clone(),
+            clears_weekly: true,
         });
     }
 
@@ -3429,6 +3431,36 @@ mod tests {
         assert!(screen.contains("Use a reset for 'work'"), "{screen}");
         assert!(screen.contains("(y/n)"), "{screen}");
         assert!(calls.lock().unwrap().is_empty(), "asking must not claim anything");
+    }
+
+    fn usage_with_next_grant(clears: &[&str]) -> UsageInfo {
+        let mut usage = usage_with_usable_grant();
+        usage.reset_grants.as_mut().unwrap()[0].clears =
+            clears.iter().map(|c| (*c).to_owned()).collect();
+        usage
+    }
+
+    /// Row 9: the confirmation says whether the grant clears the weekly limit.
+    #[tokio::test(flavor = "current_thread")]
+    async fn use_reset_confirmation_knows_whether_the_grant_clears_the_week() {
+        let (mut fable, _) =
+            reset_app(usage_with_next_grant(&["five_hour", "seven_day_overage_included"]));
+        fable.request_use_reset("work");
+        assert!(
+            matches!(&fable.confirm, Some(ConfirmAction::UseReset { clears_weekly: false, .. })),
+            "a Fable grant does not clear the 7d limit"
+        );
+
+        let (mut full, _) = reset_app(usage_with_next_grant(&[
+            "five_hour",
+            "seven_day",
+            "seven_day_overage_included",
+        ]));
+        full.request_use_reset("work");
+        assert!(
+            matches!(&full.confirm, Some(ConfirmAction::UseReset { clears_weekly: true, .. })),
+            "a full grant clears the 7d limit"
+        );
     }
 
     /// A2: no usable grant, no question.

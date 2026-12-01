@@ -66,6 +66,13 @@ pub struct ResetGrant {
     pub usable_now: bool,
 }
 
+impl ResetGrant {
+    /// Whether using this grant also clears the weekly `seven_day` limit.
+    pub fn clears_weekly(&self) -> bool {
+        unimplemented!()
+    }
+}
+
 pub fn parse_usage(v: &Value) -> Option<ClaudeUsage> {
     let window = |value: &Value| {
         Some(Window {
