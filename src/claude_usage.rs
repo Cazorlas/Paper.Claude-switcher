@@ -59,7 +59,8 @@ pub fn usage_info(usage: ClaudeUsage) -> UsageInfo {
 
 /// Resets-column cell and whether a reset is left. Usage-limit reset grants
 /// (Codex-like reset cards) decide it when the reply carried them: resets left
-/// of the grants that have not expired, with the first expiry of those left, e.g. `0` or `1 (10-22)`. Without
+/// of the grants that have not expired, with the first expiry of those left, e.g. `0` or `1 (10-22)`. Only
+/// grants that clear the weekly limit count there; partial ones (e.g. Fable-only) follow as `+1 Fable`. Without
 /// grant data the weekly session-reset offer is shown instead.
 pub fn resets_label(
     grants: Option<&[crate::claude_api::ResetGrant]>,
@@ -85,19 +86,49 @@ pub fn resets_label(
     if live.is_empty() {
         return ("0".into(), false);
     }
-    let left: u32 = live.iter().map(|grant| grant.resets_left).sum();
-    // The first of the remaining resets to expire, in local time.
-    let expires = live
+    // Full grants clear the weekly limit; partial ones (e.g. Fable-only) do not.
+    let (full, partial): (Vec<_>, Vec<_>) = live.into_iter().partition(|grant| grant.clears_weekly());
+    let left: u32 = full.iter().map(|grant| grant.resets_left).sum();
+    // The first of the remaining full resets to expire, in local time.
+    let expires = full
         .iter()
         .filter(|grant| grant.resets_left > 0)
         .filter_map(|grant| grant.ends_at.as_deref())
         .filter_map(|at| DateTime::parse_from_rfc3339(at).ok())
         .min()
         .map(|at| at.with_timezone(&chrono::Local).format("%m-%d").to_string());
-    match expires {
-        Some(date) => (format!("{left} ({date})"), left > 0),
-        None => (left.to_string(), left > 0),
+    let mut cell = match expires {
+        Some(date) => format!("{left} ({date})"),
+        None => left.to_string(),
+    };
+    // Partial resets left, summed per kind in grant order: ` +1 Fable`.
+    let mut kinds: Vec<(String, u32)> = Vec::new();
+    for grant in partial.iter().filter(|grant| grant.resets_left > 0) {
+        let kind = reset_kind(&grant.label);
+        match kinds.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, n)) => *n += grant.resets_left,
+            None => kinds.push((kind, grant.resets_left)),
+        }
     }
+    for (kind, n) in &kinds {
+        cell.push_str(&format!(" +{n} {kind}"));
+    }
+    let ready = left > 0
+        || partial
+            .iter()
+            .any(|grant| grant.resets_left > 0 && grant.usable_now);
+    (cell, ready)
+}
+
+/// The word right before " reset" in a grant label, e.g. `Fable` in
+/// "one Fable reset for Max"; `partial` when the label has none.
+fn reset_kind(label: &str) -> String {
+    label
+        .to_ascii_lowercase()
+        .find(" reset")
+        .and_then(|at| label[..at].split_whitespace().next_back())
+        .map(str::to_owned)
+        .unwrap_or_else(|| "partial".to_owned())
 }
 
 /// Resets-column cell (how many session-limit resets are left) and whether one

@@ -974,7 +974,7 @@ impl App {
             label: grant.label.clone(),
             resets_left: grant.resets_left,
             ends_at: grant.ends_at.clone(),
-            clears_weekly: true,
+            clears_weekly: grant.clears_weekly(),
         });
     }
 

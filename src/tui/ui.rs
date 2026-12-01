@@ -1174,21 +1174,13 @@ fn render_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
             super::app::ConfirmAction::BatchDelete(aliases) => {
                 format!("Delete {} marked profile(s)? (y/n)", aliases.len())
             }
-            super::app::ConfirmAction::UseReset { alias, label, resets_left, ends_at, .. } => {
-                let until = ends_at
-                    .as_deref()
-                    .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
-                    .map(|at| {
-                        format!(
-                            " · until {}",
-                            at.with_timezone(&chrono::Local).format("%m-%d")
-                        )
-                    })
-                    .unwrap_or_default();
-                format!(
-                    "Use a reset for '{alias}'? {label} · {resets_left} left{until} (y/n)"
-                )
-            }
+            super::app::ConfirmAction::UseReset {
+                alias,
+                label,
+                resets_left,
+                ends_at,
+                clears_weekly,
+            } => use_reset_prompt(alias, label, *resets_left, ends_at.as_deref(), *clears_weekly),
 
         };
         let line = Line::from(Span::styled(
@@ -1756,7 +1748,6 @@ fn status_bar_height(app: &App, width: u16) -> usize {
 }
 
 /// Status-bar text for `ConfirmAction::UseReset`.
-#[allow(dead_code, unused_variables)]
 pub(crate) fn use_reset_prompt(
     alias: &str,
     label: &str,
@@ -1764,7 +1755,12 @@ pub(crate) fn use_reset_prompt(
     ends_at: Option<&str>,
     clears_weekly: bool,
 ) -> String {
-    String::new()
+    let until = ends_at
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .map(|at| format!(" · until {}", at.with_timezone(&chrono::Local).format("%m-%d")))
+        .unwrap_or_default();
+    let weekly = if clears_weekly { "" } else { " · does not clear the 7d limit" };
+    format!("Use a reset for '{alias}'? {label} · {resets_left} left{until}{weekly} (y/n)")
 }
 
 #[cfg(test)]

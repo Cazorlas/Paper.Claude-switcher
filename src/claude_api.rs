@@ -69,7 +69,7 @@ pub struct ResetGrant {
 impl ResetGrant {
     /// Whether using this grant also clears the weekly `seven_day` limit.
     pub fn clears_weekly(&self) -> bool {
-        unimplemented!()
+        self.clears.is_empty() || self.clears.iter().any(|c| c == "seven_day")
     }
 }
 
