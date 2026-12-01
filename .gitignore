@@ -1,6 +1,10 @@
 /target
 /temp
-.claude/
+.claude/*
+!.claude/scripts/
+!.claude/commands/
+.claude/commands/*
+!.claude/commands/docs-*.md
 .AIINFO/
 npm/README.md
 npm/LICENSE
