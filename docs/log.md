@@ -16,3 +16,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-01] update | reset grants split into full and partial
 
 - [[claude-api-identity]]: added the full vs partial (Fable) reset grant section.
+
+## [2026-12-09] update | identity 2.1.337; v0.6.9
+
+- [[claude-api-identity]]: changelog checked through 2.1.337, no credential, token or usage/reset endpoint change.
