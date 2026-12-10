@@ -32,3 +32,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-10] port | launch passes the account-dialog switches
 
 - Port of upstream claude-swap 5cfab49, made active in code: `launch` starts `claude` with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` (a value the user set wins) and, only for `-p`/`--print` runs, probes `claude --version` once; `--allow-account-switch` is appended when such a run continues a session (`-c`, `--continue`, `-r`, `--resume`) on 2.1.341 or later. Pure logic in `src/account_dialog.rs`, tests in `tests/launch_account_dialog.rs`. README notes the env var for `auto`/plain switching.
+
+## [2026-12-10] port | list --usable-first
+
+- Port of upstream claude-swap 9f2cfd9: `list --usable-first` orders usable accounts first, then those at a limit by when they free up (soonest first), then blocked with no known end, then unknown (error or stale reading). Blocked accounts with a known end show `· usable in ~40m` on the header; numbers stay the plain `list` numbers so `use <n>` / `delete <n>` still match. `list --json` rows carry `usable_at` (RFC 3339) with or without the flag. Pure judgement `usage::availability` / `usage::usable_first_order` in `src/usage/scoring.rs`; tests in `tests/list_usable_first.rs`.

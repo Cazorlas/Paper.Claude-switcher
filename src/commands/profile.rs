@@ -1,4 +1,4 @@
-use super::render::{confirm_default_no, print_usage_line};
+use super::render::{confirm_default_no, format_reset_short_relative, print_usage_line};
 use crate::claude_store::{self, LiveAccount, LockOptions, SwitchOutcome};
 use crate::claude_usage;
 use crate::output::{
@@ -111,7 +111,7 @@ fn resolve_profile_index(text: &str, profiles: &[claude_usage::Profile]) -> Opti
 
 // ── list (all profiles + usage, concurrent) ──────────────
 
-pub(crate) async fn list_cmd(force: bool, json: bool) -> Result<()> {
+pub(crate) async fn list_cmd(force: bool, usable_first: bool, json: bool) -> Result<()> {
     let accounts = Accounts::load()?;
     if accounts.profiles.is_empty() {
         if json {
@@ -148,8 +148,34 @@ pub(crate) async fn list_cmd(force: bool, json: bool) -> Result<()> {
         progress.finish();
     }
 
+    // An error or a stale reading cannot say whether the account is usable.
+    let now = auth::now_unix_secs();
+    let judged: Vec<usage::Availability> = results
+        .iter()
+        .map(|result| match result {
+            Ok(u) if claude_usage::stale_age_label(u.fetched_at, now).is_none() => {
+                usage::availability(u, now)
+            }
+            _ => usage::Availability::Unknown,
+        })
+        .collect();
+    let order: Vec<usize> = if usable_first {
+        usage::usable_first_order(&judged)
+    } else {
+        (0..judged.len()).collect()
+    };
+    let mut rows: Vec<Option<_>> = results.into_iter().map(Some).collect();
+
     let mut json_items = vec![];
-    for (position, (p, usage_result)) in accounts.profiles.iter().zip(results).enumerate() {
+    for position in order {
+        let p = &accounts.profiles[position];
+        let Some(usage_result) = rows[position].take() else {
+            continue;
+        };
+        let usable_at = match judged[position] {
+            usage::Availability::Blocked { until: Some(at) } => Some(at),
+            _ => None,
+        };
         let is_current = accounts.active.as_deref() == Some(p.alias.as_str());
         if json {
             let ju = match &usage_result {
@@ -162,6 +188,7 @@ pub(crate) async fn list_cmd(force: bool, json: bool) -> Result<()> {
                 is_current,
                 account: account_to_json(&p.info, None, status),
                 usage: ju,
+                usable_at: usable_at.map(output::format_iso8601),
             });
         } else {
             let mark = if is_current {
@@ -192,6 +219,15 @@ pub(crate) async fn list_cmd(force: bool, json: bool) -> Result<()> {
                 claude_usage::ExpiryLevel::Unknown => {}
                 claude_usage::ExpiryLevel::Bad => print!("  {}", color::error(&until)),
                 _ => print!("  {}", color::dim(&format!("until {until}"))),
+            }
+            if usable_first && let Some(at) = usable_at {
+                let window = usage::WindowUsage {
+                    used_percent: None,
+                    resets_at: Some(at),
+                    window_minutes: None,
+                };
+                let wait = format_reset_short_relative(&window);
+                print!("  {}", color::dim(&format!("\u{b7} usable in {wait}")));
             }
             println!();
             match usage_result {

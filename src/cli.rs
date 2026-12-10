@@ -97,6 +97,9 @@ Examples:
         /// Force refresh, bypass cache
         #[arg(long, short)]
         force: bool,
+        /// Usable accounts first, then those at a limit by when they free up; numbers stay as in `list`
+        #[arg(long)]
+        usable_first: bool,
     },
     /// Rename a profile
     Rename {

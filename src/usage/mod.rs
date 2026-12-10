@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 mod scoring;
 
 pub use scoring::{
-    is_available, is_candidate_eligible, pace_percent, score_candidates, visible_pace_percent,
+    Availability, availability, is_available, is_candidate_eligible, pace_percent,
+    score_candidates, usable_first_order, visible_pace_percent,
 };
 #[allow(unused_imports)]
 pub use scoring::score_unified;

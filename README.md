@@ -86,6 +86,7 @@ Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after
 | List deleted accounts / bring one back | `paper-claude-switch restore` / `paper-claude-switch restore <alias> [--as <new>]` |
 | Import the accounts Orca manages | `paper-claude-switch import-orca [--dry-run]` |
 | Refresh usage now, ignoring the cache | `paper-claude-switch list --force` |
+| Usable accounts first, then those at a limit by when they free up (`· usable in ~40m`; numbers stay as in plain `list`) | `paper-claude-switch list --usable-first` |
 | Open the data folder | `paper-claude-switch open` |
 | Check Claude Code version and setup | `paper-claude-switch doctor` |
 

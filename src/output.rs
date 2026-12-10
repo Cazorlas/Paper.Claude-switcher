@@ -98,6 +98,9 @@ pub struct JsonProfileWithUsage {
     pub is_current: bool,
     pub account: JsonAccount,
     pub usage: JsonUsage,
+    /// When a blocked account frees up (RFC 3339); absent when usable or unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usable_at: Option<String>,
 }
 
 #[derive(Serialize)]

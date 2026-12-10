@@ -45,6 +45,67 @@ pub fn is_available(u: &UsageInfo) -> bool {
     true
 }
 
+/// Whether an account can be used now, and if not, when it frees up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Availability {
+    Usable,
+    /// At a limit; `until` is when the last full window resets, `None` when
+    /// that is not known.
+    Blocked { until: Option<i64> },
+    /// No usage data to judge by.
+    Unknown,
+}
+
+/// Judge the 5h (`primary`) and 7d (`secondary`) windows at `now`. A window
+/// blocks only while it is full (>= 100%) and its reset is still ahead; the
+/// latest reset among the full windows decides when the account frees up.
+pub fn availability(u: &UsageInfo, now: i64) -> Availability {
+    if u.account_limited {
+        return Availability::Blocked { until: None };
+    }
+    if u.primary.is_none() && u.secondary.is_none() {
+        return Availability::Unknown;
+    }
+    let mut blocked = false;
+    let mut unknown_end = false;
+    let mut latest: Option<i64> = None;
+    for w in [&u.primary, &u.secondary].into_iter().flatten() {
+        if w.used_percent.unwrap_or(0.0) < 100.0 {
+            continue;
+        }
+        match w.resets_at {
+            Some(at) if at <= now => {}
+            Some(at) => {
+                blocked = true;
+                latest = Some(latest.map_or(at, |l| l.max(at)));
+            }
+            None => {
+                blocked = true;
+                unknown_end = true;
+            }
+        }
+    }
+    if !blocked {
+        Availability::Usable
+    } else if unknown_end {
+        Availability::Blocked { until: None }
+    } else {
+        Availability::Blocked { until: latest }
+    }
+}
+
+/// Indices of `items` ordered usable first, then blocked by the soonest end
+/// (a known end before no known end), then unknown. Ties keep their order.
+pub fn usable_first_order(items: &[Availability]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| match items[i] {
+        Availability::Usable => (0, false, 0),
+        Availability::Blocked { until } => (1, until.is_none(), until.unwrap_or(0)),
+        Availability::Unknown => (2, false, 0),
+    });
+    order
+}
+
 /// Eligibility check on a Candidate (reset-aware).
 pub fn is_candidate_eligible(c: &Candidate, safety_margin_7d: f64) -> bool {
     if !c.has_5h_data && !c.has_7d_data {

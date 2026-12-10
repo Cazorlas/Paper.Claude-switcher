@@ -218,7 +218,9 @@ async fn dispatch(
             };
             commands::auto_cmd(opts).await?
         }
-        Commands::List { force } => commands::list_cmd(force, json).await?,
+        Commands::List { force, usable_first } => {
+            commands::list_cmd(force, usable_first, json).await?
+        }
         Commands::Rename { old, new } => commands::rename_cmd(&old, &new, json)?,
         Commands::Restore { alias, as_alias } => {
             commands::restore_cmd(alias.as_deref(), as_alias.as_deref(), json)?
