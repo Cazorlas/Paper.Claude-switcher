@@ -80,7 +80,17 @@ fn record_rate_limits(input: &[u8]) -> Result<Option<String>> {
             .and_then(|window| window.used_percent)
             .map(|used| format!("{label} {:.0}%", used.round()))
     };
-    let parts: Vec<String> = [percent(&five_hour, "5h"), percent(&seven_day, "7d")]
+    // No overall 7d window: show a per-model weekly one from the last usage
+    // reading (`put_live_windows` keeps those limits).
+    let weekly = percent(&seven_day, "7d").or_else(|| {
+        if seven_day.is_some() {
+            return None;
+        }
+        let (name, used) =
+            crate::usage::weekly_stand_in(&cache::get(&alias)?, crate::auth::now_unix_secs())?;
+        Some(format!("{name} {:.0}%", used.round()))
+    });
+    let parts: Vec<String> = [percent(&five_hour, "5h"), weekly]
         .into_iter()
         .flatten()
         .collect();

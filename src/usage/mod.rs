@@ -101,6 +101,25 @@ pub fn additional_pool_rows(limits: &[AdditionalRateLimit]) -> Vec<PoolRow> {
         .collect()
 }
 
+/// Name and used percent of the per-model weekly window to show for an account
+/// with no overall 7d window (Team and Enterprise seats). A window whose reset
+/// has not passed wins over one that has; then the most used one. Display only.
+pub fn weekly_stand_in(u: &UsageInfo, now: i64) -> Option<(String, f64)> {
+    if u.secondary.is_some() {
+        return None;
+    }
+    u.additional_limits
+        .iter()
+        .filter_map(|limit| {
+            let name = limit.limit_name.as_ref()?;
+            let window = limit.secondary.as_ref()?;
+            let live = window.resets_at.is_none_or(|at| at > now);
+            Some((live, window.used_percent?, name))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|(_, used, name)| (name.clone(), used))
+}
+
 /// All data needed to score an account. Pure data, no I/O.
 #[derive(Debug, Clone)]
 pub struct Candidate {
@@ -132,6 +151,7 @@ impl Candidate {
         now: i64,
     ) -> Self {
         let force_exhausted = u.account_limited;
+        // Per-model windows (`additional_limits`) are left out of scoring on purpose.
         Self {
             alias,
             used_5h: if force_exhausted {

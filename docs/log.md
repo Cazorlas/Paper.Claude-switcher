@@ -36,3 +36,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-10] port | list --usable-first
 
 - Port of upstream claude-swap 9f2cfd9: `list --usable-first` orders usable accounts first, then those at a limit by when they free up (soonest first), then blocked with no known end, then unknown (error or stale reading). Blocked accounts with a known end show `· usable in ~40m` on the header; numbers stay the plain `list` numbers so `use <n>` / `delete <n>` still match. `list --json` rows carry `usable_at` (RFC 3339) with or without the flag. Pure judgement `usage::availability` / `usage::usable_first_order` in `src/usage/scoring.rs`; tests in `tests/list_usable_first.rs`.
+
+## [2026-12-10] port | 7d stand-in from per-model weekly limits
+
+- Port of upstream claude-swap 29f0950, display only: an account with no overall 7d window (Team and Enterprise seats) shows its most relevant per-model weekly window, preferring one whose reset has not passed, then the most used. `statusline` prints `<alias> 5h 39% · Fable 4%` from the cached reading; the TUI table's 7d cell shows `<name> NN%`, or `F 4%` when the name does not fit. Pure pick in `usage::weekly_stand_in`; scoring ignores model windows. Tests in `tests/weekly_stand_in.rs`.

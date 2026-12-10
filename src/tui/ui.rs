@@ -601,7 +601,19 @@ fn render_account_table(f: &mut Frame, app: &mut App, area: Rect) {
             if show_5h {
                 cells.push(Cell::from(pct_5h.clone()).style(usage_pct_style(&pct_5h, is_selected)));
             }
-            cells.push(Cell::from(pct_7d.clone()).style(usage_pct_style(&pct_7d, is_selected)));
+            // No overall 7d window: a per-model weekly one stands in.
+            let stand_in = match &entry.usage {
+                UsageStatus::Loaded(u) => crate::usage::weekly_stand_in(u, now),
+                _ => None,
+            };
+            cells.push(match stand_in {
+                Some((name, used)) => {
+                    let pct = format!("{:.0}%", used.clamp(0.0, 100.0));
+                    Cell::from(stand_in_text(&name, &pct, PCT_COLUMN_WIDTH))
+                        .style(usage_pct_style(&pct, is_selected))
+                }
+                None => Cell::from(pct_7d.clone()).style(usage_pct_style(&pct_7d, is_selected)),
+            });
             if show_5h {
                 cells.push(Cell::from(reset_5h).style(base().fg(reset_5h_color)));
             }
@@ -698,9 +710,9 @@ fn render_account_table(f: &mut Frame, app: &mut App, area: Rect) {
         Constraint::Length(10),                // status (+ age of an old reading)
     ];
     if show_5h {
-        constraints.push(Constraint::Length(6)); // 5h %
+        constraints.push(Constraint::Length(PCT_COLUMN_WIDTH)); // 5h %
     }
-    constraints.push(Constraint::Length(6)); // 7d %
+    constraints.push(Constraint::Length(PCT_COLUMN_WIDTH)); // 7d %
     if show_5h {
         constraints.push(Constraint::Length(12)); // 5h reset
     }
@@ -1676,6 +1688,20 @@ fn reset_color(remaining_secs: i64) -> Color {
     } else {
         C_RED
     }
+}
+
+/// Width of the 5h and 7d percent columns.
+const PCT_COLUMN_WIDTH: u16 = 6;
+
+/// `<name> NN%` for a per-model window in the 7d column; the first letter of
+/// the name when the whole of it does not fit in `width`.
+fn stand_in_text(name: &str, pct: &str, width: u16) -> String {
+    let full = format!("{name} {pct}");
+    if full.chars().count() <= usize::from(width) {
+        return full;
+    }
+    let initial: String = name.chars().take(1).collect();
+    format!("{initial} {pct}")
 }
 
 /// Style for a used-percent cell (e.g. `82%`, `82%!` when ahead of pace):
