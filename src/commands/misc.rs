@@ -63,7 +63,16 @@ pub(crate) fn doctor_cmd(json: bool) -> Result<()> {
     }
 
     let live = match claude_store::read_live(&paths) {
-        Ok(Some(live)) => Some(live),
+        Ok(Some(live)) => {
+            if !live.labels_agree() {
+                problems.push(format!(
+                    "the Claude login belongs to another account ({}) than its config names ({}); run `claude`, then `/login`",
+                    live.owner_uuid(),
+                    live.account_uuid
+                ));
+            }
+            Some(live)
+        }
         Ok(None) => {
             problems.push("no live Claude login; run `claude`, then `/login`".into());
             None

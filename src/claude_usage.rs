@@ -435,7 +435,7 @@ pub fn read_profile(alias: &str) -> Result<Profile> {
 pub fn active_alias(profiles: &[Profile], live: Option<&LiveAccount>) -> Result<Option<String>> {
     let marker = crate::profile::read_current();
     let matches = |p: &&Profile| {
-        live.is_some_and(|live| p.info.account_id.as_deref() == Some(live.account_uuid.as_str()))
+        live.is_some_and(|live| p.info.account_id.as_deref() == Some(live.owner_uuid()))
     };
     let active = profiles
         .iter()
@@ -477,7 +477,7 @@ pub async fn fetch_alias(alias: &str, force: bool) -> Result<UsageInfo, UsageErr
         .map_err(|e| failed("Claude login unreadable", e))?;
     let live_oauth = live
         .as_ref()
-        .filter(|live| profile.info.account_id.as_deref() == Some(live.account_uuid.as_str()))
+        .filter(|live| profile.info.account_id.as_deref() == Some(live.owner_uuid()))
         .map(|live| &live.oauth);
     fetch(&profile, live_oauth, force).await
 }
@@ -534,7 +534,7 @@ async fn usage_and_token(
         (Some(_), None) => paths()
             .and_then(|paths| claude_store::read_live(&paths))
             .map_err(|e| local("Claude login unreadable", format!("{e:#}")))?
-            .filter(|live| profile.info.account_id.as_deref() == Some(live.account_uuid.as_str()))
+            .filter(|live| profile.info.account_id.as_deref() == Some(live.owner_uuid()))
             .map(|live| live.oauth),
         _ => None,
     };
@@ -609,14 +609,16 @@ pub async fn claim_reset(alias: &str, request_id: &str) -> Result<ResetClaim, Cl
     let live = paths()
         .and_then(|paths| claude_store::read_live(&paths))
         .map_err(|e| rejected("Claude login unreadable", format!("{e:#}")))?
-        .filter(|live| profile.info.account_id.as_deref() == Some(live.account_uuid.as_str()));
-    let organization = match &live {
-        Some(live) => live.organization_uuid.clone(),
-        None => std::fs::read(profile.dir.join("account.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|account| account["organizationUuid"].as_str().map(str::to_owned)),
-    }
+        .filter(|live| profile.info.account_id.as_deref() == Some(live.owner_uuid()));
+    let organization = live
+        .as_ref()
+        .and_then(|live| live.owner_organization_uuid().map(str::to_owned))
+        .or_else(|| {
+            std::fs::read(profile.dir.join("account.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .and_then(|account| account["organizationUuid"].as_str().map(str::to_owned))
+        })
     .filter(|organization| !organization.is_empty())
     .ok_or_else(|| rejected("no organization", format!("{alias} has no organization uuid")))?;
     let client = crate::auth::build_http_client()
@@ -676,7 +678,10 @@ pub async fn fetch_all(
     for (idx, profile) in profiles.iter().enumerate() {
         let profile = profile.clone();
         let live_oauth = live
-            .filter(|_| active == Some(profile.alias.as_str()))
+            .filter(|live| {
+                active == Some(profile.alias.as_str())
+                    && profile.info.account_id.as_deref() == Some(live.owner_uuid())
+            })
             .map(|live| live.oauth.clone());
         let semaphore = semaphore.clone();
         tasks.spawn(async move {

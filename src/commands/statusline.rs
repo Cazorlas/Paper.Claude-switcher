@@ -53,7 +53,7 @@ fn record_rate_limits(input: &[u8]) -> Result<Option<String>> {
     let alias = crate::profile::list_profiles()?
         .iter()
         .filter_map(|alias| claude_usage::read_profile(alias).ok())
-        .find(|profile| profile.info.account_id.as_deref() == Some(live.account_uuid.as_str()))
+        .find(|profile| profile.info.account_id.as_deref() == Some(live.owner_uuid()))
         .map(|profile| profile.alias);
     let Some(alias) = alias else { return Ok(None) };
 

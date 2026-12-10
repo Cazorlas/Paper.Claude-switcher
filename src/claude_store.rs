@@ -55,6 +55,31 @@ pub struct LiveAccount {
     pub account_uuid: String,
     pub email: Option<String>,
     pub organization_uuid: Option<String>,
+    /// `claudeAiOauth.accountUuid` / `organizationUuid`: the login's own ids,
+    /// written by Claude Code 2.1.329+. Absent in older credentials.
+    pub login_account_uuid: Option<String>,
+    pub login_organization_uuid: Option<String>,
+}
+
+impl LiveAccount {
+    /// The account whose tokens these are: the login's own id when it has
+    /// one, else the config's `oauthAccount` uuid.
+    pub fn owner_uuid(&self) -> &str {
+        self.login_account_uuid.as_deref().unwrap_or(&self.account_uuid)
+    }
+
+    /// False when another tool relabelled the config: `oauthAccount` names
+    /// another account than the one the tokens belong to.
+    pub fn labels_agree(&self) -> bool {
+        self.login_account_uuid.as_deref().is_none_or(|id| id == self.account_uuid)
+    }
+
+    /// The owner's organization: the login's own id, else the config's one
+    /// when the config names the owner.
+    pub fn owner_organization_uuid(&self) -> Option<&str> {
+        self.login_organization_uuid.as_deref()
+            .or_else(|| self.labels_agree().then_some(self.organization_uuid.as_deref()).flatten())
+    }
 }
 
 pub fn read_live(paths: &ClaudePaths) -> Result<Option<LiveAccount>> {
@@ -93,6 +118,13 @@ pub fn save_current(
     }
     let _locks = LiveLocks::acquire(paths, lock)?;
     let live = read_live(paths)?.context("no live Claude account to save")?;
+    if !live.labels_agree() {
+        bail!(
+            "the Claude login belongs to another account than its config names (login {}, config {}); \
+             run `/login` in Claude Code, then save again",
+            live.owner_uuid(), live.account_uuid
+        );
+    }
     let profiles = load_profiles(app_home)?;
     if let Some(named) = alias.and_then(|alias| profiles.iter().find(|p| p.alias == alias)) {
         if named.live.account_uuid != live.account_uuid {
@@ -203,21 +235,29 @@ pub fn switch_to(
     let _locks = LiveLocks::acquire(paths, lock)?;
     let target = load_profile(app_home, alias)?;
     let live = read_live(paths)?;
-    if live.as_ref().is_some_and(|live| live.account_uuid == target.live.account_uuid) {
+    if live.as_ref().is_some_and(|live| live.owner_uuid() == target.live.account_uuid) {
         return Ok(SwitchOutcome::AlreadyActive);
     }
     let profiles = load_profiles(app_home)?;
     let current = read_current(app_home)?;
     let leaving = match &live {
-        Some(live) => Some(find_account(&profiles, &live.account_uuid, current.as_deref())
+        Some(live) if live.labels_agree() => Some(find_account(&profiles, &live.account_uuid, current.as_deref())
             .context("live Claude account is not saved; save it before switching")?),
+        // A relabelled config: only the owner's profile may take these
+        // tokens, and when it is not saved no profile is written.
+        Some(live) => find_account(&profiles, live.owner_uuid(), current.as_deref()),
         None => None,
     };
     let from = leaving.map(|profile| profile.alias.clone());
     let mut writes = WriteBatch::default();
     if let (Some(leaving), Some(live)) = (leaving, &live) {
         // Capture the token Claude Code may have rotated since the last save.
-        stage_profile(&mut writes, app_home, &leaving.alias, live)?;
+        if live.labels_agree() {
+            stage_profile(&mut writes, app_home, &leaving.alias, live)?;
+        } else {
+            // The config's account belongs to someone else: keep the saved one.
+            stage_profile_credentials(&mut writes, app_home, &leaving.alias, live)?;
+        }
     }
     stage_live(&mut writes, paths, &target.live.oauth, &target.live.account)?;
     writes.stage(&app_home.join("current"), alias.as_bytes())?;
@@ -273,7 +313,11 @@ fn live_account(credentials: &Value, config: &Value) -> Result<Option<LiveAccoun
     let Some(account) = config.get("oauthAccount") else { return Ok(None); };
     let Some(uuid) = account_uuid(account) else { return Ok(None); };
     validate_account(oauth, account)?;
+    let login_id = |key: &str| oauth.get(key).and_then(Value::as_str)
+        .filter(|id| !id.is_empty()).map(str::to_owned);
     Ok(Some(LiveAccount {
+        login_account_uuid: login_id("accountUuid"),
+        login_organization_uuid: login_id("organizationUuid"),
         oauth: oauth.clone(),
         account: account.clone(),
         account_uuid: uuid.to_owned(),
@@ -386,6 +430,11 @@ fn stage_profile(writes: &mut WriteBatch, app_home: &Path, alias: &str, live: &L
     let dir = app_home.join("profiles").join(alias);
     writes.stage_json(&dir.join("credentials.json"), &json!({"claudeAiOauth": live.oauth}))?;
     writes.stage_json(&dir.join("account.json"), &live.account)
+}
+
+fn stage_profile_credentials(writes: &mut WriteBatch, app_home: &Path, alias: &str, live: &LiveAccount) -> Result<()> {
+    let dir = app_home.join("profiles").join(alias);
+    writes.stage_json(&dir.join("credentials.json"), &json!({"claudeAiOauth": live.oauth}))
 }
 
 // Only remove empty directories made by this operation, never existing directories.

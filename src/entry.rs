@@ -285,7 +285,7 @@ fn offer_to_save_live_account() {
     let saved = claude_usage::profiles().is_ok_and(|profiles| {
         profiles
             .iter()
-            .any(|p| p.info.account_id.as_deref() == Some(live.account_uuid.as_str()))
+            .any(|p| p.info.account_id.as_deref() == Some(live.owner_uuid()))
     });
     if saved {
         return;

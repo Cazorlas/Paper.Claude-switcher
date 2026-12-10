@@ -46,7 +46,9 @@ impl Accounts {
 
     fn switch(&self, alias: &str) -> Result<SwitchOutcome> {
         if let Some(live) = &self.live {
-            if self.active.is_none() {
+            // A relabelled login whose owner is not saved switches without
+            // saving it (no profile may take another account's tokens).
+            if self.active.is_none() && live.labels_agree() {
                 anyhow::bail!(
                     "the live Claude account ({}) is not saved; run `paper-claude-switch login` first",
                     live.email.as_deref().unwrap_or("unknown email")
