@@ -71,6 +71,8 @@ paper-claude-switch auto           # switch automatically near the limit (see be
 
 No restart needed: Claude Code re-reads its credential file when it changes, so a running CLI or VS Code session uses the new account on its next message.
 
+Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after the login moved to another account stops at "This session belongs to another account". `launch` switches on purpose, so it starts `claude` with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` (unless you set it yourself) and, for a `-p` run that continues a session on Claude Code 2.1.341 or later, adds `--allow-account-switch`. For `auto` or plain `use` switching, set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` in your shell or under `env` in `~/.claude/settings.json`.
+
 `use <n>` uses the numbers shown by `list` (alphabetical by alias); a profile literally named `2` wins over position 2.
 
 ## Manage accounts

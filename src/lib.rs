@@ -4,6 +4,7 @@
 mod entry;
 pub use entry::run_cli;
 
+pub mod account_dialog;
 pub mod auth;
 pub mod claude_api;
 pub mod claude_store;

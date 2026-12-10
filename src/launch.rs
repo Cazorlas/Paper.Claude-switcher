@@ -111,23 +111,57 @@ async fn launch_interactive(
     Ok(TuiLaunchOutcome::Exited(child_exit_code(&status)))
 }
 
+/// Start `claude` with the passthrough args. The account was switched on
+/// purpose, so the "session belongs to another account" check is turned off:
+/// the env var always (unless the user set it), and `--allow-account-switch`
+/// for a `-p` run that continues a session on a CLI that knows the flag.
 fn spawn_claude(
     command: &std::path::Path,
     args: &[String],
 ) -> std::io::Result<std::process::Child> {
+    use crate::account_dialog::{account_switch_args, dialog_env, is_print_mode, DIALOG_ENV};
+
+    let version = if is_print_mode(args) {
+        probe_claude_version(command)
+    } else {
+        None
+    };
+    let args = account_switch_args(args, version);
+    let mut cmd = claude_command(command);
+    if let Some((key, value)) = dialog_env(std::env::var_os(DIALOG_ENV).as_deref()) {
+        cmd.env(key, value);
+    }
+    cmd.args(&args).spawn()
+}
+
+/// `<claude> --version`, parsed; any failure means `None`.
+fn probe_claude_version(command: &std::path::Path) -> Option<(u32, u32, u32)> {
+    let output = claude_command(command)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    crate::account_dialog::parse_claude_version(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// A command for `claude`, run through `cmd /C` when it is a .cmd/.bat script.
+fn claude_command(command: &std::path::Path) -> std::process::Command {
     let is_script = cfg!(windows)
         && command
             .extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
-    let mut cmd = if is_script {
+    if is_script {
         let mut cmd = std::process::Command::new("cmd");
         cmd.arg("/C").arg(command);
         cmd
     } else {
         std::process::Command::new(command)
-    };
-    cmd.args(args).spawn()
+    }
 }
 
 /// `CS_CLAUDE_BIN` if set, else `claude` on PATH.

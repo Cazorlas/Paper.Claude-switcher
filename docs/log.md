@@ -28,3 +28,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-10] update | `self-update` renamed to `update`; v0.6.11
 
 - The command is `update` now; `self-update` stays a hidden alias in the binary and the npm launcher. Cargo and npm descriptions aligned.
+
+## [2026-12-10] port | launch passes the account-dialog switches
+
+- Port of upstream claude-swap 5cfab49, made active in code: `launch` starts `claude` with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` (a value the user set wins) and, only for `-p`/`--print` runs, probes `claude --version` once; `--allow-account-switch` is appended when such a run continues a session (`-c`, `--continue`, `-r`, `--resume`) on 2.1.341 or later. Pure logic in `src/account_dialog.rs`, tests in `tests/launch_account_dialog.rs`. README notes the env var for `auto`/plain switching.
