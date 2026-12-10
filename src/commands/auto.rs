@@ -4,12 +4,73 @@
 use super::profile::{score_profile_candidates};
 use crate::{auth, cache, claude_store, claude_usage, color, config, profile, usage};
 use anyhow::Result;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// Exit codes for `auto --once`, so cron and scripts can branch on the result.
 pub(crate) const EXIT_SWITCHED: i32 = 0;
 pub(crate) const EXIT_NOTHING_TO_DO: i32 = 2;
 pub(crate) const EXIT_BLOCKED: i32 = 3;
+
+/// A paused (429) account's last reading is still trusted while younger than this.
+pub(crate) const STALE_OK_SECS: i64 = 300;
+
+/// How fresh an account's reading is this tick.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct ReadState {
+    /// Its usage requests are paused after a 429.
+    pub paused: bool,
+    /// When its reading was taken (`UsageInfo.fetched_at`); None = no reading.
+    pub fetched_at: Option<i64>,
+}
+
+/// The active account is blind: paused, and its reading is older than
+/// `STALE_OK_SECS` (or there is none).
+pub(crate) fn active_blind(s: ReadState, now: i64) -> bool {
+    s.paused && s.fetched_at.is_none_or(|t| now - t > STALE_OK_SECS)
+}
+
+/// A peer was read during this tick and is not paused.
+pub(crate) fn verified(s: ReadState, tick_start: i64) -> bool {
+    !s.paused && s.fetched_at.is_some_and(|t| t >= tick_start)
+}
+
+/// An account left while blind stays untrusted until it is read again after
+/// `left_at` (and is not paused).
+pub(crate) fn still_untrusted(s: ReadState, left_at: i64) -> bool {
+    s.paused || s.fetched_at.is_none_or(|t| t <= left_at)
+}
+
+/// Why `auto` switches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Trigger {
+    /// The active account reached the threshold.
+    Proactive,
+    /// The active account is at its limit (or at 100%).
+    AtLimit,
+    /// The active account is blind and a verified account has room.
+    ActiveStale,
+}
+
+impl Trigger {
+    fn as_str(self) -> &'static str {
+        match self {
+            Trigger::Proactive => "proactive",
+            Trigger::AtLimit => "at-limit",
+            Trigger::ActiveStale => "active-stale",
+        }
+    }
+}
+
+/// What `auto` knows this tick about how fresh each reading is.
+pub(crate) struct Blind<'a> {
+    pub active: ReadState,
+    pub peers: &'a HashMap<String, ReadState>,
+    /// Aliases left while blind and not read again since.
+    pub untrusted: &'a HashSet<String>,
+    pub now: i64,
+    pub tick_start: i64,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct AutoOptions {
@@ -33,9 +94,26 @@ pub(crate) enum Decision {
         alias: String,
         from_pressure: f64,
         to_pressure: f64,
+        trigger: Trigger,
     },
     /// Active account is over the threshold and no account is a viable target.
     Blocked { pressure: f64 },
+    /// Active account is blind and under the line: wait for its reading to
+    /// come back before moving.
+    StaleWait { detail: String },
+    /// Active account is blind and no account has a recent reading with room.
+    NoVerifiedTarget { detail: String },
+}
+
+/// `auto --once` exit code for a decision (a switch that is applied).
+pub(crate) fn decision_exit_code(d: &Decision) -> i32 {
+    match d {
+        Decision::Switch { .. } => EXIT_SWITCHED,
+        Decision::Blocked { .. } => EXIT_BLOCKED,
+        Decision::Stay { .. } | Decision::StaleWait { .. } | Decision::NoVerifiedTarget { .. } => {
+            EXIT_NOTHING_TO_DO
+        }
+    }
 }
 
 /// The busier of the two quota windows, as a used percent.
@@ -45,8 +123,8 @@ pub(crate) fn pressure(c: &usage::Candidate) -> f64 {
     five.max(seven)
 }
 
-/// Pure decision. `ranked` is the scored pool, best first (see
-/// `score_profile_candidates`), and may include the active account.
+/// Pure decision with every reading fresh (no pause, nothing untrusted).
+#[cfg(test)]
 pub(crate) fn decide(
     current: &str,
     ranked: &[(usage::Candidate, f64)],
@@ -54,23 +132,105 @@ pub(crate) fn decide(
     opts: &AutoOptions,
     safety_7d: f64,
 ) -> Decision {
-    let cur_pressure = ranked
-        .iter()
-        .find(|(c, _)| c.alias == current)
-        .map(|(c, _)| pressure(c))
-        .unwrap_or(0.0);
+    let (peers, untrusted) = (HashMap::new(), HashSet::new());
+    let blind = Blind {
+        active: ReadState::default(),
+        peers: &peers,
+        untrusted: &untrusted,
+        now: 0,
+        tick_start: 0,
+    };
+    decide_blind(current, ranked, limited_now, opts, safety_7d, &blind)
+}
+
+/// "5h 50% read 6m ago, usage refresh rate-limited": the busier window of the
+/// active account's frozen reading, or "no current reading, ...".
+fn blind_reading(cur: Option<&usage::Candidate>, active: ReadState, now: i64) -> String {
+    match (cur, active.fetched_at) {
+        (Some(c), Some(t)) => {
+            let five = if c.has_5h_data { c.used_5h } else { 0.0 };
+            let seven = if c.has_7d_data { c.used_7d } else { 0.0 };
+            let (label, pct) = if seven > five { ("7d", seven) } else { ("5h", five) };
+            let mins = (now - t).max(0) / 60;
+            format!("{label} {pct:.0}% read {mins}m ago, usage refresh rate-limited")
+        }
+        _ => "no current reading, usage refresh rate-limited".to_string(),
+    }
+}
+
+/// Pure decision. `ranked` is the scored pool, best first (see
+/// `score_profile_candidates`), and may include the active account.
+///
+/// A blind active account under the line waits `STALE_OK_SECS + 2 * interval`
+/// from its reading, then moves only to a verified account (read this tick,
+/// not paused, eligible, `pressure <= threshold - margin`); its own frozen
+/// number is never compared. A frozen reading at or over the line, or
+/// `limited_now`, goes through the normal path at once. The normal path never
+/// lands on an untrusted alias except to escape a limit.
+pub(crate) fn decide_blind(
+    current: &str,
+    ranked: &[(usage::Candidate, f64)],
+    limited_now: bool,
+    opts: &AutoOptions,
+    safety_7d: f64,
+    blind: &Blind,
+) -> Decision {
+    let cur = ranked.iter().find(|(c, _)| c.alias == current).map(|(c, _)| c);
+    let cur_pressure = cur.map(pressure).unwrap_or(0.0);
     let cur_pressure = if limited_now {
         cur_pressure.max(100.0)
     } else {
         cur_pressure
     };
+
+    if cur_pressure < opts.threshold && active_blind(blind.active, blind.now) {
+        let reading = blind_reading(cur, blind.active, blind.now);
+        let grace = STALE_OK_SECS + 2 * i64::try_from(opts.interval.as_secs()).unwrap_or(i64::MAX / 4);
+        // No reading at all: nothing to wait for, look for a landing now.
+        if let Some(t) = blind.active.fetched_at {
+            let age = blind.now - t;
+            if age < grace {
+                return Decision::StaleWait {
+                    detail: format!(
+                        "{reading}; waiting {}s more before moving to an account with a recent reading",
+                        grace - age
+                    ),
+                };
+            }
+        }
+        let target = ranked.iter().find(|(c, _)| {
+            c.alias != current
+                && blind
+                    .peers
+                    .get(&c.alias)
+                    .is_some_and(|s| verified(*s, blind.tick_start))
+                && usage::is_candidate_eligible(c, safety_7d)
+                && pressure(c) <= opts.threshold - opts.margin
+        });
+        return match target {
+            Some((c, _)) => Decision::Switch {
+                alias: c.alias.clone(),
+                from_pressure: cur_pressure,
+                to_pressure: pressure(c),
+                trigger: Trigger::ActiveStale,
+            },
+            None => Decision::NoVerifiedTarget {
+                detail: format!(
+                    "{reading}; staying: no other account has a recent reading with room to spare"
+                ),
+            },
+        };
+    }
+
     if cur_pressure < opts.threshold {
         return Decision::Stay {
             pressure: cur_pressure,
         };
     }
+    let at_limit = limited_now || cur_pressure >= 100.0;
     let target = ranked.iter().find(|(c, _)| {
         c.alias != current
+            && (at_limit || !blind.untrusted.contains(&c.alias))
             && usage::is_candidate_eligible(c, safety_7d)
             && pressure(c) < opts.threshold
             && pressure(c) + opts.margin <= cur_pressure
@@ -80,6 +240,11 @@ pub(crate) fn decide(
             alias: c.alias.clone(),
             from_pressure: cur_pressure,
             to_pressure: pressure(c),
+            trigger: if at_limit {
+                Trigger::AtLimit
+            } else {
+                Trigger::Proactive
+            },
         },
         None => Decision::Blocked {
             pressure: cur_pressure,
@@ -99,57 +264,160 @@ fn emit(opts: &AutoOptions, event: &str, detail: serde_json::Value, text: String
     }
 }
 
+/// The scored pool and how fresh each account's reading is.
+struct Pool {
+    ranked: Vec<(usage::Candidate, f64)>,
+    states: HashMap<String, ReadState>,
+}
+
 /// Fetch usage for every profile (forced: a switch decision must not run on a
-/// stale cache) and rank them.
-async fn rank_pool() -> Result<Vec<(usage::Candidate, usage::UsageInfo, f64)>> {
+/// stale cache) and rank them. A paused alias answers with its last good
+/// reading and its old time; its pause is checked after its fetch.
+async fn rank_pool() -> Result<Pool> {
     let live = claude_usage::paths().and_then(|paths| claude_store::read_live(&paths))?;
     let profiles = claude_usage::profiles()?;
     let active = claude_usage::active_alias(&profiles, live.as_ref())?;
     let results =
         claude_usage::fetch_all(&profiles, active.as_deref(), live.as_ref(), true).await;
     let mut fetched = Vec::new();
+    let mut states = HashMap::new();
     for (p, result) in profiles.iter().zip(results) {
-        match result {
-            Ok(u) => fetched.push((p.alias.clone(), u)),
-            Err(e) => tracing::warn!("[{}] usage fetch failed during auto-swap: {e}", p.alias),
-        }
+        let paused = cache::pause_left_ms(&p.alias).is_some();
+        let fetched_at = match result {
+            Ok(u) => {
+                let at = u.fetched_at;
+                fetched.push((p.alias.clone(), u));
+                at
+            }
+            Err(e) => {
+                tracing::warn!("[{}] usage fetch failed during auto-swap: {e}", p.alias);
+                None
+            }
+        };
+        states.insert(p.alias.clone(), ReadState { paused, fetched_at });
     }
     let cfg = config::get();
-    Ok(score_profile_candidates(
+    let ranked = score_profile_candidates(
         fetched,
         auth::now_unix_secs(),
         cfg.use_cfg.safety_margin_7d,
         cfg.use_cfg.team_priority,
-    ))
+    )
+    .into_iter()
+    .map(|(c, _, s)| (c, s))
+    .collect();
+    Ok(Pool { ranked, states })
+}
+
+/// How fresh an alias's stored reading is, from the cache alone (no request).
+fn cached_state(alias: &str) -> ReadState {
+    ReadState {
+        paused: cache::pause_left_ms(alias).is_some(),
+        fetched_at: cache::last_good(alias).and_then(|u| u.fetched_at),
+    }
+}
+
+/// Aliases left while blind that have been read again (not paused, read after
+/// they were left) are trusted again. `states` holds this tick's readings; an
+/// alias not in it is judged on its stored reading.
+fn prune_untrusted(
+    untrusted: &mut HashSet<String>,
+    left_at: &mut HashMap<String, i64>,
+    states: &HashMap<String, ReadState>,
+) {
+    untrusted.retain(|alias| {
+        let state = states.get(alias).copied().unwrap_or_else(|| cached_state(alias));
+        let keep = still_untrusted(state, left_at.get(alias).copied().unwrap_or(i64::MAX));
+        if !keep {
+            left_at.remove(alias);
+        }
+        keep
+    });
 }
 
 /// One check-and-maybe-switch decision (nothing is switched here).
-/// `current` is the profile of the live Claude account.
-pub(crate) async fn tick(opts: &AutoOptions, current: &str) -> Result<Decision> {
+/// `current` is the profile of the live Claude account. `untrusted` and
+/// `left_at` are the aliases left while blind; ones read again are dropped.
+pub(crate) async fn tick(
+    opts: &AutoOptions,
+    current: &str,
+    untrusted: &mut HashSet<String>,
+    left_at: &mut HashMap<String, i64>,
+) -> Result<Decision> {
     let cfg = config::get();
     let safety_7d = cfg.use_cfg.safety_margin_7d;
-    let live = usage::fetch_usage_retried_force(current)
-        .await
-        .map_err(|e| anyhow::anyhow!("usage check for '{current}' failed: {}", e.summary))?;
-    let limited_now = live.account_limited;
+    let tick_start = auth::now_unix_secs();
+
+    // A paused active alias answers with its last good reading. With none,
+    // the fetch fails with "rate limited; retry in Ns": that is a blind
+    // active account with no reading, not an error.
+    let (live, active) = match usage::fetch_usage_retried_force(current).await {
+        Ok(u) => {
+            let state = ReadState {
+                paused: cache::pause_left_ms(current).is_some(),
+                fetched_at: u.fetched_at,
+            };
+            (Some(u), state)
+        }
+        Err(_) if cache::pause_left_ms(current).is_some() => (
+            None,
+            ReadState {
+                paused: true,
+                fetched_at: None,
+            },
+        ),
+        Err(e) => anyhow::bail!("usage check for '{current}' failed: {}", e.summary),
+    };
+    let limited_now = live.as_ref().is_some_and(|u| u.account_limited);
 
     // Cheap pre-check on the active account alone: only fan out to the whole
-    // pool when a switch is actually on the table.
-    let single = score_profile_candidates(
-        vec![(current.to_string(), live)],
-        auth::now_unix_secs(),
-        safety_7d,
-        cfg.use_cfg.team_priority,
-    );
+    // pool when a switch is actually on the table. A blind active account
+    // still inside its wait (`StaleWait`) does not fetch the pool either.
+    let single = live.map_or_else(Vec::new, |u| {
+        score_profile_candidates(
+            vec![(current.to_string(), u)],
+            auth::now_unix_secs(),
+            safety_7d,
+            cfg.use_cfg.team_priority,
+        )
+    });
     let pre: Vec<_> = single.iter().map(|(c, _, s)| (c.clone(), *s)).collect();
-    let first = decide(current, &pre, limited_now, opts, safety_7d);
-    if matches!(first, Decision::Stay { .. }) {
+    let no_peers = HashMap::new();
+    prune_untrusted(untrusted, left_at, &no_peers);
+    let first = decide_blind(
+        current,
+        &pre,
+        limited_now,
+        opts,
+        safety_7d,
+        &Blind {
+            active,
+            peers: &no_peers,
+            untrusted,
+            now: auth::now_unix_secs(),
+            tick_start,
+        },
+    );
+    if matches!(first, Decision::Stay { .. } | Decision::StaleWait { .. }) {
         return Ok(first);
     }
 
     let pool = rank_pool().await?;
-    let ranked: Vec<_> = pool.iter().map(|(c, _, s)| (c.clone(), *s)).collect();
-    Ok(decide(current, &ranked, limited_now, opts, safety_7d))
+    prune_untrusted(untrusted, left_at, &pool.states);
+    Ok(decide_blind(
+        current,
+        &pool.ranked,
+        limited_now,
+        opts,
+        safety_7d,
+        &Blind {
+            active,
+            peers: &pool.states,
+            untrusted,
+            now: auth::now_unix_secs(),
+            tick_start,
+        },
+    ))
 }
 
 fn apply(current: &str, alias: &str) -> Result<bool> {
@@ -184,6 +452,12 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
     }
     let mut last_switch: Option<Instant> = None;
     let mut last_blocked = false;
+    // Aliases left while blind (trigger ActiveStale), and when: the normal
+    // path does not land on them until they are read again. Under `--once`
+    // this starts (and stays) empty: one tick never leaves an alias and
+    // then decides again.
+    let mut untrusted: HashSet<String> = HashSet::new();
+    let mut left_at: HashMap<String, i64> = HashMap::new();
 
     loop {
         let Some(current) = claude_usage::current_active() else {
@@ -193,7 +467,7 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
         };
         let in_cooldown = last_switch.is_some_and(|t| t.elapsed() < opts.cooldown);
 
-        let code = match tick(&opts, &current).await {
+        let decision = match tick(&opts, &current, &mut untrusted, &mut left_at).await {
             Err(e) => {
                 // Fail safe: keep the current account and retry next tick.
                 emit(
@@ -207,7 +481,12 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                 }
                 None
             }
-            Ok(Decision::Stay { pressure }) => {
+            Ok(decision) => Some(decision),
+        };
+        let exit = decision.as_ref().map_or(1, decision_exit_code);
+        let code = match decision {
+            None => None,
+            Some(Decision::Stay { pressure }) => {
                 last_blocked = false;
                 emit(
                     &opts,
@@ -215,9 +494,9 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                     serde_json::json!({ "alias": current, "pressure": pressure }),
                     color::dim(&format!("auto: '{current}' at {pressure:.0}%, staying")),
                 );
-                Some(EXIT_NOTHING_TO_DO)
+                Some(exit)
             }
-            Ok(Decision::Blocked { pressure }) => {
+            Some(Decision::Blocked { pressure }) => {
                 if !last_blocked || opts.once {
                     emit(
                         &opts,
@@ -229,17 +508,40 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                     );
                 }
                 last_blocked = true;
-                Some(EXIT_BLOCKED)
+                Some(exit)
             }
-            Ok(Decision::Switch {
+            // Blind active account: neither is "blocked", so no 600 s back-off.
+            Some(Decision::StaleWait { detail }) => {
+                last_blocked = false;
+                emit(
+                    &opts,
+                    "active-usage-stale",
+                    serde_json::json!({ "alias": current, "detail": detail }),
+                    color::dim(&format!("auto: '{current}' {detail}")),
+                );
+                Some(exit)
+            }
+            Some(Decision::NoVerifiedTarget { detail }) => {
+                last_blocked = false;
+                emit(
+                    &opts,
+                    "no-verified-target",
+                    serde_json::json!({ "alias": current, "detail": detail }),
+                    color::warn(&format!("auto: '{current}' {detail}")),
+                );
+                Some(exit)
+            }
+            Some(Decision::Switch {
                 alias,
                 from_pressure,
                 to_pressure,
+                trigger,
             }) => {
                 last_blocked = false;
                 let detail = serde_json::json!({
                     "from": current, "to": alias,
                     "from_pressure": from_pressure, "to_pressure": to_pressure,
+                    "trigger": trigger.as_str(),
                     "dry_run": opts.dry_run,
                 });
                 let summary = format!(
@@ -263,13 +565,18 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                     Some(EXIT_NOTHING_TO_DO)
                 } else if apply(&current, &alias)? {
                     last_switch = Some(Instant::now());
+                    if trigger == Trigger::ActiveStale {
+                        // Left blind: do not come back until it is read again.
+                        untrusted.insert(current.clone());
+                        left_at.insert(current.clone(), auth::now_unix_secs());
+                    }
                     emit(
                         &opts,
                         "switched",
                         detail,
                         color::success(&format!("auto: switched {summary}")),
                     );
-                    Some(EXIT_SWITCHED)
+                    Some(exit)
                 } else {
                     emit(
                         &opts,

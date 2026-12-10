@@ -148,8 +148,9 @@ How it decides:
 2. At or above the threshold it checks saved accounts, ranks them with the same scoring as `use`, and picks the best eligible one under the threshold and `--margin` points lower.
 3. It switches the credentials used by Claude Code; the next message uses the new account.
 4. If every account is exhausted it backs off to a 10-minute cadence. Usage-check errors keep the current account and retry.
+5. If Claude's usage endpoint rate-limits the active account (HTTP 429), its last reading stops changing. A frozen reading already at the threshold is acted on at once. Below the threshold, `auto` waits until the reading is 5 minutes plus two intervals old, then moves only to an account it read during that same check, with room below `threshold - margin`. With no such account it stays (`no-verified-target`, exit `2`). An account left this way is not picked again until it has been read again, unless the active one is at its limit.
 
-`--once` exit codes: `0` switched, `1` error, `2` nothing to do, `3` blocked (no viable target). With `--json` each event is one JSON line.
+`--once` exit codes: `0` switched, `1` error, `2` nothing to do (including waiting on a rate-limited reading), `3` blocked (no viable target). With `--json` each event is one JSON line.
 
 ### Keeping it running
 
