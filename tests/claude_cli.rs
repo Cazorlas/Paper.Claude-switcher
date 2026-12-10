@@ -359,14 +359,16 @@ async fn list_identifies_live_uuid_repairs_marker_and_never_refreshes_active() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn list_refreshes_expired_inactive_account_and_persists_rotation() {
+async fn list_refreshes_refused_inactive_account_and_persists_rotation() {
     let f = Fixture::new(50.0).await;
     f.two_profiles();
-    f.profile("work", &oauth("tokB", "rtB", true), &account("U2", "b@x.com"));
+    // The mock answers 401 for any token it does not know: the refresh follows that 401.
+    f.profile("work", &oauth("revokedB", "rtB", true), &account("U2", "b@x.com"));
     let rows = profiles(&f.run(&["--json", "list"]));
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1]["alias"], "work");
     assert_eq!(rows[1]["usage"]["primary"]["used_percent"], 11.0);
+    assert_eq!(f.mock.usage_calls("revokedB"), 1);
     assert_eq!(f.mock.token_calls(), 1);
     assert_eq!(f.mock.usage_calls("tokB2"), 1);
     let stored = read_json(f.path("app/profiles/work/credentials.json"));

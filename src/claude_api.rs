@@ -690,6 +690,8 @@ pub async fn usage_for_profile(
 
 /// Same as `usage_for_profile`, and also returns the access token that was
 /// accepted, so a follow-up request can reuse it without another refresh.
+/// An inactive profile is asked with its stored token first and refreshed
+/// only when that token is refused (401).
 pub async fn usage_and_token_for_profile(
     client: &reqwest::Client,
     ep: &Endpoints,
@@ -697,10 +699,10 @@ pub async fn usage_and_token_for_profile(
     is_active: bool,
     live_oauth: Option<&Value>,
 ) -> Result<(ClaudeUsage, String), UsageError> {
-    let now = now_ms().map_err(UsageError::BadResponse)?;
     if is_active {
         // Claude Code owns this refresh lineage; never rotate it from here.
         let oauth = live_oauth.ok_or(UsageError::Unauthorized)?;
+        let now = now_ms().map_err(UsageError::BadResponse)?;
         if expires_at(oauth)? <= now {
             return Err(UsageError::TokenExpired);
         }
@@ -708,33 +710,62 @@ pub async fn usage_and_token_for_profile(
         return Ok((fetch_usage(client, ep, token).await?, token.to_owned()));
     }
 
-    let path = profile_dir.join("credentials.json");
-    let bytes = std::fs::read(&path)
+    // A refresh token is spent once it is sent, so it is sent only after the
+    // usage endpoint has refused the stored access token, whatever its
+    // stored expiry says; any other failure is returned as it is.
+    let token = stored_access_token(profile_dir)?;
+    match fetch_usage(client, ep, &token).await {
+        Ok(usage) => Ok((usage, token)),
+        Err(UsageError::Unauthorized) => refresh_and_fetch(client, ep, profile_dir).await,
+        Err(error) => Err(error),
+    }
+}
+
+/// The saved profile's `credentials.json` and its `claudeAiOauth` object.
+fn read_stored(profile_dir: &Path) -> Result<(Value, Value), UsageError> {
+    let bytes = std::fs::read(profile_dir.join("credentials.json"))
         .map_err(|error| UsageError::BadResponse(format!("reading profile credentials: {error}")))?;
-    let mut credentials: Value = serde_json::from_slice(&bytes)
+    let credentials: Value = serde_json::from_slice(&bytes)
         .map_err(|error| UsageError::BadResponse(format!("invalid profile credentials JSON: {error}")))?;
-    let mut oauth = credentials
+    let oauth = credentials
         .get("claudeAiOauth")
         .cloned()
         .ok_or(UsageError::Unauthorized)?;
-    if expires_at(&oauth)? <= now.saturating_add(300_000) {
-        oauth = match refresh_oauth(client, ep, &oauth).await {
-            RefreshOutcome::Refreshed(updated) => updated,
-            RefreshOutcome::Dead | RefreshOutcome::NoRefreshToken => {
-                return Err(UsageError::Unauthorized);
-            }
-            RefreshOutcome::ClientRejected => {
-                return Err(UsageError::BadResponse("OAuth client rejected".to_owned()));
-            }
-            RefreshOutcome::Transient(message) => return Err(UsageError::Network(message)),
-        };
-        credentials["claudeAiOauth"] = oauth.clone();
-        let bytes = serde_json::to_vec_pretty(&credentials)
-            .map_err(|error| UsageError::BadResponse(format!("serializing profile credentials: {error}")))?;
-        // Persist the rotated refresh token before any usage request can fail.
-        crate::auth::atomic_write_private(&path, &bytes)
-            .map_err(|error| UsageError::BadResponse(format!("persisting rotated credentials: {error}")))?;
-    }
+    Ok((credentials, oauth))
+}
+
+/// The access token saved in an inactive profile's `credentials.json`.
+pub fn stored_access_token(profile_dir: &Path) -> Result<String, UsageError> {
+    let (_, oauth) = read_stored(profile_dir)?;
+    access_token(&oauth).map(str::to_owned)
+}
+
+/// After the usage endpoint refused an inactive profile's stored token:
+/// re-read its credentials, refresh them once, persist the rotation (keeping
+/// every other field) and ask for usage once more with the new token.
+pub async fn refresh_and_fetch(
+    client: &reqwest::Client,
+    ep: &Endpoints,
+    profile_dir: &Path,
+) -> Result<(ClaudeUsage, String), UsageError> {
+    let path = profile_dir.join("credentials.json");
+    let (mut credentials, oauth) = read_stored(profile_dir)?;
+    let oauth = match refresh_oauth(client, ep, &oauth).await {
+        RefreshOutcome::Refreshed(updated) => updated,
+        RefreshOutcome::Dead | RefreshOutcome::NoRefreshToken => {
+            return Err(UsageError::Unauthorized);
+        }
+        RefreshOutcome::ClientRejected => {
+            return Err(UsageError::BadResponse("OAuth client rejected".to_owned()));
+        }
+        RefreshOutcome::Transient(message) => return Err(UsageError::Network(message)),
+    };
+    credentials["claudeAiOauth"] = oauth.clone();
+    let bytes = serde_json::to_vec_pretty(&credentials)
+        .map_err(|error| UsageError::BadResponse(format!("serializing profile credentials: {error}")))?;
+    // Persist the rotated refresh token before the usage request can fail.
+    crate::auth::atomic_write_private(&path, &bytes)
+        .map_err(|error| UsageError::BadResponse(format!("persisting rotated credentials: {error}")))?;
     let token = access_token(&oauth)?;
     Ok((fetch_usage(client, ep, token).await?, token.to_owned()))
 }

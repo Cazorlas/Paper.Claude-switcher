@@ -482,19 +482,6 @@ pub async fn fetch_alias(alias: &str, force: bool) -> Result<UsageInfo, UsageErr
     fetch(&profile, live_oauth, force).await
 }
 
-/// True when the saved token of an inactive profile is about to be refreshed.
-fn needs_refresh(profile: &Profile) -> bool {
-    let Ok(bytes) = std::fs::read(profile.dir.join("credentials.json")) else {
-        return false;
-    };
-    let Ok(credentials) = serde_json::from_slice::<Value>(&bytes) else {
-        return false;
-    };
-    credentials["claudeAiOauth"]["expiresAt"]
-        .as_i64()
-        .is_some_and(|expires| expires <= chrono::Utc::now().timestamp_millis() + 300_000)
-}
-
 /// Why `usage_and_token` failed: before any request (lock, login unreadable),
 /// or in the API call itself.
 enum TokenStepError {
@@ -505,49 +492,75 @@ enum TokenStepError {
 /// Fresh usage for one profile and the access token that was accepted. The
 /// token step of `fetch` and `claim_reset`: `live_oauth` is Some only for the
 /// active profile, which is read with the live token and never refreshed from
-/// here; any other profile's saved token is refreshed under the app lock.
+/// here; any other profile is asked with its saved token first and refreshed,
+/// under the app lock, only when the usage endpoint refuses that token (401).
 async fn usage_and_token(
     client: &reqwest::Client,
     endpoints: &Endpoints,
     profile: &Profile,
     live_oauth: Option<&Value>,
 ) -> Result<(ClaudeUsage, String), TokenStepError> {
+    use crate::claude_api::{fetch_usage, refresh_and_fetch, stored_access_token};
+
     let local = |summary: &str, detail: String| {
         TokenStepError::Local(UsageError { summary: summary.into(), detail })
     };
+    if let Some(live) = live_oauth {
+        return crate::claude_api::usage_and_token_for_profile(
+            client,
+            endpoints,
+            &profile.dir,
+            true,
+            Some(live),
+        )
+        .await
+        .map_err(TokenStepError::Api);
+    }
+    // No lock for the first request: a token the server accepts needs no refresh.
+    let first = stored_access_token(&profile.dir).map_err(TokenStepError::Api)?;
+    match fetch_usage(client, endpoints, &first).await {
+        Ok(usage) => return Ok((usage, first)),
+        Err(ApiError::Unauthorized) => {}
+        Err(error) => return Err(TokenStepError::Api(error)),
+    }
     // `auto` and the TUI may run in other processes: hold the app lock while a
     // rotated token is refreshed and written, so a switch in another process
-    // never activates a token this one has just replaced. The refresh re-reads
-    // the profile file under the lock.
-    let _refresh_lock = if live_oauth.is_none() && needs_refresh(profile) {
-        let locked = tokio::task::spawn_blocking(crate::profile::lock_live_auth)
+    // never activates a token this one has just replaced.
+    let _refresh_lock = tokio::task::spawn_blocking(crate::profile::lock_live_auth)
+        .await
+        .map_err(|e| local("lock failed", e.to_string()))?
+        .map_err(|e| local("another switch is running", format!("{e:#}")))?;
+    // Another process may have refreshed this profile since the first request:
+    // try its new token once instead of spending the refresh token again.
+    let current = stored_access_token(&profile.dir).map_err(TokenStepError::Api)?;
+    if current != first {
+        return fetch_usage(client, endpoints, &current)
             .await
-            .map_err(|e| local("lock failed", e.to_string()))?;
-        Some(locked.map_err(|e| local("another switch is running", format!("{e:#}")))?)
-    } else {
-        None
-    };
+            .map(|usage| (usage, current))
+            .map_err(TokenStepError::Api);
+    }
     // Another process may have switched to this profile between the caller's
     // "inactive" decision and the lock: re-read the live login now and, when it
     // is this account, read it with the live token instead of refreshing.
-    let rechecked = match (&_refresh_lock, live_oauth) {
-        (Some(_), None) => paths()
-            .and_then(|paths| claude_store::read_live(&paths))
-            .map_err(|e| local("Claude login unreadable", format!("{e:#}")))?
-            .filter(|live| profile.info.account_id.as_deref() == Some(live.owner_uuid()))
-            .map(|live| live.oauth),
-        _ => None,
-    };
-    let live_oauth = live_oauth.or(rechecked.as_ref());
-    crate::claude_api::usage_and_token_for_profile(
-        client,
-        endpoints,
-        &profile.dir,
-        live_oauth.is_some(),
-        live_oauth,
-    )
-    .await
-    .map_err(TokenStepError::Api)
+    let rechecked = paths()
+        .and_then(|paths| claude_store::read_live(&paths))
+        .map_err(|e| local("Claude login unreadable", format!("{e:#}")))?
+        .filter(|live| profile.info.account_id.as_deref() == Some(live.owner_uuid()))
+        .map(|live| live.oauth);
+    if let Some(live) = rechecked {
+        return crate::claude_api::usage_and_token_for_profile(
+            client,
+            endpoints,
+            &profile.dir,
+            true,
+            Some(&live),
+        )
+        .await
+        .map_err(TokenStepError::Api);
+    }
+    refresh_and_fetch(client, endpoints, &profile.dir)
+        .await
+        .map_err(TokenStepError::Api)
 }
 
 /// Usage for one profile. `live_oauth` is Some only for the active profile,
