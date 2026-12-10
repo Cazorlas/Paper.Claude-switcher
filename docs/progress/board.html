@@ -37,7 +37,8 @@ code{font-family:var(--mono);font-size:13px}
 <tr><td>T13/T14</td><td><code>tokens</code> part A: <code>claude_switch::tokens::Ledger</code> reads Claude Code transcripts incrementally, tokens per typed prompt; cache keyed by path hash, no text or paths. tokens_ledger 17 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T15/T16</td><td><code>tokens</code> part B: switch journal <code>switches.jsonl</code> written by every switch (uuid-keyed, survives rename), per-account crediting by send time, uncertain &lt;60 s, <code>tokens [--hours] [--limit]</code> text + JSON. tokens_journal 6 + tokens_cmd 13 + tokens_ledger 17 + claude_cli 10 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T17</td><td><code>tokens</code> streams transcripts line by line and parses only the needed fields; cache saved every ~256 MB. Real data 8.1 GB / 2,437 files: first run 81 s at 101 MB peak (release), then 0.7 s. lib 206 + tokens tests pass.</td><td><span class="st done">done</span></td></tr>
-<tr><td>Next</td><td>Scratch-profile <code>login</code>; version bump, docs, release.</td><td><span class="st todo">todo</span></td></tr>
+<tr><td>Release</td><td>v0.7.0: full suite, version bump, README and descriptions, merge, push, tag.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Later</td><td><code>login --new</code>: sign in through <code>claude auth login</code> in a scratch <code>CLAUDE_CONFIG_DIR</code> (upstream 6d25026 + d796588 + 3f855e0). Red brief written (T18); not started - the collab session reached its $20 cap and the owner chose to release first.</td><td><span class="st todo">todo</span></td></tr>
 </table></div>
 </section>
 <section id="update-rename">

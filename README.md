@@ -14,6 +14,8 @@ Save several Claude Code logins, see each account's 5-hour, 7-day and per-model 
 - Usage dashboard (`list` and interactive `tui`) for 5-hour, 7-day and per-model weekly usage.
 - **`auto`**: loop that switches accounts when the active one nears its limit (leave the window open, minimized).
 - **`launch`**: start `claude` on the best account.
+- **`tokens`**: tokens sent and received per prompt and per account, read from this computer's Claude Code logs (prompt and reply text is never shown or stored).
+- `list --usable-first`: usable accounts first, then those at a limit by when they free up.
 - Switch the account used by both Claude Code CLI and its VS Code extension without restarting.
 - Windows and Linux. macOS Keychain credentials are not supported yet.
 

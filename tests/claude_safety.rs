@@ -150,8 +150,9 @@ impl Env {
 
 /// A caller decided `work` was inactive, but by the time the refresh lock is
 /// held `work` is the live account (another process switched to it). Its stored
-/// token is expired; refreshing it would rotate the token Claude Code is using.
-/// The fetch must notice, use the live token and never call the token endpoint.
+/// token is refused (401); refreshing it would rotate the token Claude Code is
+/// using. The fetch must notice, use the live token and never call the token
+/// endpoint.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn inactive_fetch_rechecks_the_live_account_before_refreshing() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -167,7 +168,9 @@ async fn inactive_fetch_rechecks_the_live_account_before_refreshing() {
 
     let calls = mock.calls.lock().unwrap();
     assert_eq!(calls.token_calls, 0, "the live account's token must never be refreshed");
-    assert_eq!(calls.usage_tokens, vec!["tokLive".to_owned()]);
+    // The stored token is asked first (refresh only after a 401); after that
+    // 401 the live recheck reads with the live token instead of refreshing.
+    assert_eq!(calls.usage_tokens, vec!["tokStale".to_owned(), "tokLive".to_owned()]);
     drop(calls);
     let usage = usage.unwrap_or_else(|e| panic!("fetch failed: {e:?}"));
     assert_eq!(usage.primary.unwrap().used_percent, Some(42.0));
@@ -215,7 +218,9 @@ async fn rotated_token_that_cannot_be_saved_fails_the_account() {
     assert!(result.is_err(), "fetch must fail when the rotated token was not saved");
     let calls = mock.calls.lock().unwrap();
     assert_eq!(calls.token_calls, 1);
-    assert!(calls.usage_tokens.is_empty(), "usage must not be requested: {:?}", calls.usage_tokens);
+    // Only the first request with the stored token (its 401 led to the
+    // refresh); the rotated token that was not saved is never used.
+    assert_eq!(calls.usage_tokens, vec!["tokStale".to_owned()], "usage must not be requested with the unsaved token");
 }
 
 /// No user-facing help text still talks about Codex or OpenAI.

@@ -70,3 +70,9 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-10] port | tokens command and switch journal
 
 - Part B of upstream claude-swap `cswap tokens` (ff09e2b + 968186b). `use` (`claude_store::switch_to`, after the commit) appends `{"ts":<ms>,"fromUuid","toUuid","toOrg"}` to `<app home>/switches.jsonl` (best effort; over 256 KiB it is rewritten without entries older than 8 days). `paper-claude-switch tokens [--hours N] [--limit N]` (hours clamped to 0.1..192) refreshes the ledger and credits each request, by its send time, to the saved profile whose `accountUuid` was live then (`organizationUuid` = `toOrg` preferred); no journal -> the live login's profile; unknown -> `?`. A request less than 60 s after a switch is counted as uncertain. Text and `--json` output; no network, no prompt or reply text. Code in `src/tokens/journal.rs`, `src/tokens/report.rs`, `src/commands/tokens.rs`; tests in `tests/tokens_journal.rs`, `tests/tokens_cmd.rs`.
+
+## [2026-12-11] release | v0.7.0
+
+- Port of claude-swap v1.4-v1.5: login ownership by the ids in `claudeAiOauth` (a relabelled config never sends one account's tokens to another), Claude Code's account dialog switched off for `launch` (and `-p --allow-account-switch` on 2.1.341+), `list --usable-first`, a weekly stand-in for the 7d column and status line, `auto` threshold/margin ranges and blind/stale handling after a 429, `[usage] request_log`, an idle account's token refreshed only after a 401, and the new `tokens` command with its switch journal `switches.jsonl`.
+- `tests/claude_safety.rs`: two assertions follow the usage-first order (the stored token is asked once before any refresh); the safety rules they pin are unchanged.
+- Not ported yet: `login --new` (scratch `claude auth login` sign-in).
