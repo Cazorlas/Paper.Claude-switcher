@@ -20,6 +20,16 @@ code{font-family:var(--mono);font-size:13px}
 </style>
 <main>
 <header><h1>paper-claude-switch</h1><p class="sub">Progress board. Branch <code>collab/main/claude-switch</code>. Newest task on top.</p></header>
+<section id="renewal-override">
+<h2>Manual renewal date per profile (<code>renewal</code>)</h2>
+<p class="sub">Started 2026-12-11. Collab session <code>20261210-181107-renewal-override</code>, branch <code>collab/main/renewal-override</code>. A Pro→Max upgrade restarted the billing cycle (claude.ai: renews 2027-01-10) but <code>/api/oauth/profile</code> and account.json keep <code>subscription_created_at</code> 2026-09-17, and no endpoint exposes the cycle. Codex refused the model on the rotated account, Antigravity failed its model config: Claude worker.</p>
+<div class="wrap"><table>
+<tr><th>Task</th><th>What</th><th>Status</th></tr>
+<tr><td>T1</td><td>Red tests in <code>tests/claude_plan.rs</code>: <code>renewal_from_date</code> R1–R5 (future anchor as is, monthly repeat at 12:00 UTC, clamp), CLI C1–C7 (set, show, by number, clear, stale, bad date, unknown). Locked.</td><td><span class="st done">done</span></td></tr>
+<tr><td>T2</td><td><code>renewal &lt;alias|n&gt; [YYYY-MM-DD] [--clear]</code>; <code>profiles/&lt;alias&gt;/renewal.json</code> tied to the current <code>subscriptionCreatedAt</code>; <code>read_profile</code> uses it for list, JSON and TUI. claude_plan 23 passed; full suite 30 suites ok.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Release</td><td>Merge, version bump, push: waiting for the owner.</td><td><span class="st todo">todo</span></td></tr>
+</table></div>
+</section>
 <section id="swap-port">
 <h2>Port claude-swap v1.4–v1.5 features</h2>
 <p class="sub">Started 2026-12-10. Collab session <code>20261210-123402-swap-port</code>, branch <code>collab/main/swap-port</code>. Claude worker (Codex sandbox cannot link Rust here); tasks one at a time for RAM. <code>desktop</code> skipped by the owner (Store build of Claude Desktop).</p>
