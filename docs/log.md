@@ -29,6 +29,11 @@ Append-only. Newest entries at the bottom.
 
 - The command is `update` now; `self-update` stays a hidden alias in the binary and the npm launcher. Cargo and npm descriptions aligned.
 
+## [2026-12-10] fix | tokens streams transcripts
+
+- `src/tokens/transcript.rs` reads each transcript line by line (256 KiB `BufReader`), so memory follows the longest line, not the file; a trailing line with no `\n` is left for later.
+- Lines are parsed into small typed records (no `serde_json::Value`, no prompt/reply text kept); a unit test checks parity with the former full parse. `refresh` saves the cache every ~256 MB read.
+
 ## [2026-12-10] port | launch passes the account-dialog switches
 
 - Port of upstream claude-swap 5cfab49, made active in code: `launch` starts `claude` with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` (a value the user set wins) and, only for `-p`/`--print` runs, probes `claude --version` once; `--allow-account-switch` is appended when such a run continues a session (`-c`, `--continue`, `-r`, `--resume`) on 2.1.341 or later. Pure logic in `src/account_dialog.rs`, tests in `tests/launch_account_dialog.rs`. README notes the env var for `auto`/plain switching.

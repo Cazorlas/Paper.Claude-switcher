@@ -36,7 +36,8 @@ code{font-family:var(--mono);font-size:13px}
 <tr><td>T11/T12</td><td>An idle account is asked for usage with its stored token first; its refresh token is spent only after a 401, under the app lock (token rotated by another process is tried first). 401-mock tests 8 + claude_api 15 + claude_cli 10 pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T13/T14</td><td><code>tokens</code> part A: <code>claude_switch::tokens::Ledger</code> reads Claude Code transcripts incrementally, tokens per typed prompt; cache keyed by path hash, no text or paths. tokens_ledger 17 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T15/T16</td><td><code>tokens</code> part B: switch journal <code>switches.jsonl</code> written by every switch (uuid-keyed, survives rename), per-account crediting by send time, uncertain &lt;60 s, <code>tokens [--hours] [--limit]</code> text + JSON. tokens_journal 6 + tokens_cmd 13 + tokens_ledger 17 + claude_cli 10 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
-<tr><td>Next</td><td>T17: <code>tokens</code> reads 8 GB of real transcripts too slowly and loads a whole file into memory - stream it; scratch-profile <code>login</code>; release.</td><td><span class="st todo">todo</span></td></tr>
+<tr><td>T17</td><td><code>tokens</code> streams transcripts line by line and parses only the needed fields; cache saved every ~256 MB. Real data 8.1 GB / 2,437 files: first run 81 s at 101 MB peak (release), then 0.7 s. lib 206 + tokens tests pass.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Next</td><td>Scratch-profile <code>login</code>; version bump, docs, release.</td><td><span class="st todo">todo</span></td></tr>
 </table></div>
 </section>
 <section id="update-rename">

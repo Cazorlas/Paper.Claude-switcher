@@ -26,6 +26,8 @@ const CACHE_FILE: &str = "tokens-ledger.json";
 const KEEP_SECS: f64 = 8.0 * 86_400.0;
 /// A request's send time is its trigger's time when the gap is at most this.
 const SEND_WINDOW_SECS: f64 = 900.0;
+/// During `refresh`, the cache is saved after about this many bytes read.
+const SAVE_EVERY_BYTES: u64 = 256 * 1024 * 1024;
 
 /// One typed prompt and the requests it caused.
 #[derive(Debug, Clone)]
@@ -135,12 +137,13 @@ impl Ledger {
         let home = HomeKey::current();
         let (mains, subs) = transcript::list(&self.config_home.join("projects"), cutoff);
         let mut seen = HashSet::new();
+        let mut unsaved = 0;
         for file in &mains {
-            seen.insert(self.read_file(file, &home, None));
+            seen.insert(self.read_file(file, &home, None, &mut unsaved));
         }
         let index = self.session_index();
         for file in &subs {
-            seen.insert(self.read_file(file, &home, Some(&index)));
+            seen.insert(self.read_file(file, &home, Some(&index), &mut unsaved));
         }
         self.state.files.retain(|key, _| seen.contains(key));
         self.prune(cutoff);
@@ -199,26 +202,53 @@ impl Ledger {
         rows
     }
 
-    /// Reads one file's new lines; returns its state key.
-    fn read_file(&mut self, file: &TranscriptFile, home: &HomeKey, index: Option<&SessionIndex>) -> String {
+    /// Reads one file's new lines, one at a time; returns its state key.
+    /// `unsaved` counts bytes read since the cache was last saved: past
+    /// `SAVE_EVERY_BYTES` the cache is saved mid-run, so an interrupted first
+    /// run keeps what it read.
+    fn read_file(
+        &mut self,
+        file: &TranscriptFile,
+        home: &HomeKey,
+        index: Option<&SessionIndex>,
+        unsaved: &mut u64,
+    ) -> String {
         let key = transcript::path_hash(&file.path);
         let mut state = self.state.files.get(&key).cloned().unwrap_or_default();
-        let chunk = match transcript::read_new(&file.path, state.offset) {
-            Ok(chunk) => chunk,
+        let mut lines = match transcript::open_new(&file.path, state.offset) {
+            Ok(lines) => lines,
             Err(err) => {
                 tracing::debug!("tokens: transcript {key} unreadable: {}", err.kind());
                 return key;
             }
         };
-        if chunk.restarted {
+        if lines.restarted {
             state = FileState::default();
         }
-        for line in chunk.lines() {
-            if let Some(record) = transcript::parse_line(line, home) {
-                self.apply(file, &mut state, record, index);
+        let mut last_end = lines.end;
+        loop {
+            match lines.next_line() {
+                Ok(Some(line)) => {
+                    if let Some(record) = transcript::parse_line(line, home) {
+                        self.apply(file, &mut state, record, index);
+                    }
+                }
+                Ok(None) => break,
+                Err(err) => {
+                    tracing::debug!("tokens: transcript {key} read stopped: {}", err.kind());
+                    break;
+                }
+            }
+            *unsaved += lines.end - last_end;
+            last_end = lines.end;
+            if *unsaved >= SAVE_EVERY_BYTES {
+                state.offset = lines.end;
+                self.state.files.insert(key.clone(), state.clone());
+                self.save();
+                *unsaved = 0;
             }
         }
-        state.offset = chunk.end;
+        state.offset = lines.end;
         self.state.files.insert(key.clone(), state);
         key
     }
