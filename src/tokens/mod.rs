@@ -7,6 +7,8 @@
 //! numbers, path hashes, session ids, message ids, model ids and project
 //! basenames.
 
+pub mod journal;
+pub mod report;
 mod transcript;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -39,6 +41,22 @@ pub struct PromptRow {
     pub models: BTreeMap<String, u64>,
     /// One entry per request of the row: the request's send time.
     pub sent_ts: Vec<f64>,
+}
+
+/// One request (one model reply) and the prompt it belongs to.
+#[derive(Debug, Clone)]
+pub struct RequestRow {
+    /// The `PromptRow::key` of its prompt.
+    pub prompt: String,
+    /// Reply time.
+    pub ts: f64,
+    pub sent_ts: f64,
+    pub model: String,
+    /// input + cache read + cache write.
+    pub sent: u64,
+    /// output.
+    pub received: u64,
+    pub cache_read: u64,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -156,6 +174,28 @@ impl Ledger {
             row.sent_ts.sort_by(f64::total_cmp);
         }
         rows.sort_by(|a, b| a.ts.total_cmp(&b.ts).then_with(|| a.key.cmp(&b.key)));
+        rows
+    }
+
+    /// Every request, ordered by send time, then reply time, then prompt.
+    pub fn requests(&self) -> Vec<RequestRow> {
+        let mut rows: Vec<RequestRow> = self
+            .state
+            .requests
+            .values()
+            .map(|r| RequestRow {
+                prompt: r.prompt.clone(),
+                ts: r.ts,
+                sent_ts: r.sent_ts,
+                model: r.model.clone(),
+                sent: r.sent(),
+                received: r.output,
+                cache_read: r.cache_read,
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            a.sent_ts.total_cmp(&b.sent_ts).then(a.ts.total_cmp(&b.ts)).then_with(|| a.prompt.cmp(&b.prompt))
+        });
         rows
     }
 

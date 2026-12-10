@@ -89,6 +89,9 @@ Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after
 | Usable accounts first, then those at a limit by when they free up (`· usable in ~40m`; numbers stay as in plain `list`) | `paper-claude-switch list --usable-first` |
 | Open the data folder | `paper-claude-switch open` |
 | Check Claude Code version and setup | `paper-claude-switch doctor` |
+| Tokens sent and received per prompt and per account, from this computer's Claude Code logs | `paper-claude-switch tokens [--hours 24] [--limit 25]` |
+
+`tokens` reads Claude Code's local transcripts only (no network) and never shows or stores prompt or reply text. Each request is credited to the account that was live when it was sent, from the switch journal `use` keeps in `~/.paper-claude-switch/switches.jsonl` (account and organization ids only, trimmed to 8 days), so per-account figures are an estimate; a request less than 60 s after a switch is counted as uncertain.
 
 Global flags: `--json` / `--json-pretty` (machine-readable output), `--proxy <url>`, `--color always|never`, `--debug`. Settings live in `~/.paper-claude-switch/config.toml` (also editable in the `tui` Settings tab).
 

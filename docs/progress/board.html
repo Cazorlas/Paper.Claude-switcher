@@ -35,7 +35,8 @@ code{font-family:var(--mono);font-size:13px}
 <tr><td>T10</td><td><code>[usage] request_log = true</code>: one log line per usage request (outcome, token tag, pid, exe, request ids, retry-after); off by default. lib 203 + claude_api pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T11/T12</td><td>An idle account is asked for usage with its stored token first; its refresh token is spent only after a 401, under the app lock (token rotated by another process is tried first). 401-mock tests 8 + claude_api 15 + claude_cli 10 pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T13/T14</td><td><code>tokens</code> part A: <code>claude_switch::tokens::Ledger</code> reads Claude Code transcripts incrementally, tokens per typed prompt; cache keyed by path hash, no text or paths. tokens_ledger 17 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
-<tr><td>Next</td><td><code>tokens</code> part B: switch journal, per-account crediting, the command; scratch-profile <code>login</code>; release.</td><td><span class="st todo">todo</span></td></tr>
+<tr><td>T15/T16</td><td><code>tokens</code> part B: switch journal <code>switches.jsonl</code> written by every switch (uuid-keyed, survives rename), per-account crediting by send time, uncertain &lt;60 s, <code>tokens [--hours] [--limit]</code> text + JSON. tokens_journal 6 + tokens_cmd 13 + tokens_ledger 17 + claude_cli 10 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Next</td><td>T17: <code>tokens</code> reads 8 GB of real transcripts too slowly and loads a whole file into memory - stream it; scratch-profile <code>login</code>; release.</td><td><span class="st todo">todo</span></td></tr>
 </table></div>
 </section>
 <section id="update-rename">

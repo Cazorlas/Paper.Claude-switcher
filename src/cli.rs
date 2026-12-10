@@ -176,6 +176,25 @@ Example: paper-claude-switch launch work -- --resume")]
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Tokens sent and received per prompt, from this computer's Claude Code logs
+    #[command(
+        after_help = "Reads Claude Code's local transcripts (<config dir>/projects) and credits each request to the saved profile whose account was live when it was sent, from the switch journal `use` keeps (<data dir>/switches.jsonl). Reads local files only: no network.
+
+Privacy: prompt and reply text is never shown or stored; per-account figures are an estimate from the switch journal.
+
+Examples:
+  paper-claude-switch tokens
+  paper-claude-switch tokens --hours 2 --limit 10
+  paper-claude-switch --json tokens --limit 0"
+    )]
+    Tokens {
+        /// Hours to look back (0.1 to 192)
+        #[arg(long, default_value_t = 24.0)]
+        hours: f64,
+        /// Most recent prompts to list (0 lists none, only the totals)
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+    },
     /// Launch the interactive TUI
     Tui,
     /// Open the paper-claude-switch data directory (~/.paper-claude-switch, or $PAPER_CLAUDE_SWITCH_HOME) in the system file manager

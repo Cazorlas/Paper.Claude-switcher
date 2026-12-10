@@ -156,6 +156,7 @@ fn command_name(cmd: &Commands) -> &'static str {
         Commands::Update { .. } => "update",
         Commands::Launch { .. } => "launch",
         Commands::Statusline { .. } => "statusline",
+        Commands::Tokens { .. } => "tokens",
         Commands::Tui => "tui",
         Commands::Open => "open",
         Commands::Doctor => "doctor",
@@ -189,6 +190,7 @@ async fn dispatch(
                 | Commands::Open
                 | Commands::Launch { .. }
                 | Commands::Statusline { .. }
+                | Commands::Tokens { .. }
                 | Commands::Doctor
         )
     {
@@ -236,6 +238,7 @@ async fn dispatch(
             commands::launch_cmd(alias.as_deref(), args, json).await?
         }
         Commands::Statusline { tee, args } => commands::statusline_cmd(tee, args)?,
+        Commands::Tokens { hours, limit } => commands::tokens_cmd(hours, limit, json)?,
         Commands::Tui => tui::run_tui().await?,
         Commands::Open => commands::open_cmd()?,
         Commands::Doctor => commands::doctor_cmd(json)?,

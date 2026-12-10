@@ -262,6 +262,14 @@ pub fn switch_to(
     stage_live(&mut writes, paths, &target.live.oauth, &target.live.account)?;
     writes.stage(&app_home.join("current"), alias.as_bytes())?;
     writes.commit()?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    crate::tokens::journal::append(
+        app_home,
+        live.as_ref().map(|l| l.owner_uuid()),
+        &target.live.account_uuid,
+        target.live.organization_uuid.as_deref(),
+        now_ms,
+    );
     Ok(SwitchOutcome::Switched { from, to: alias.to_owned() })
 }
 
