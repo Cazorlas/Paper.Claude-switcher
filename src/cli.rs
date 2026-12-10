@@ -73,11 +73,11 @@ Examples:
   paper-claude-switch --json auto --once"
     )]
     Auto {
-        /// Switch when the 5h or 7d window reaches this used percent
-        #[arg(long, default_value_t = 90.0)]
+        /// Switch when the 5h or 7d window reaches this used percent (40 to 99.9)
+        #[arg(long, default_value_t = 90.0, value_parser = parse_threshold)]
         threshold: f64,
-        /// Minimum points a target must be below the active account
-        #[arg(long, default_value_t = 10.0)]
+        /// Minimum points a target must be below the active account (0 to 50)
+        #[arg(long, default_value_t = 10.0, value_parser = parse_margin)]
         margin: f64,
         /// Seconds between checks
         #[arg(long, default_value_t = 60)]
@@ -182,6 +182,24 @@ Example: paper-claude-switch launch work -- --resume")]
     Open,
     /// Check Claude Code, the credentials location and the current login
     Doctor,
+}
+
+/// Below 40 every check would be over the threshold; at 100 or more an account
+/// at its limit would never be left.
+fn parse_threshold(value: &str) -> Result<f64, String> {
+    parse_in_range(value, 40.0, 99.9)
+}
+
+fn parse_margin(value: &str) -> Result<f64, String> {
+    parse_in_range(value, 0.0, 50.0)
+}
+
+fn parse_in_range(value: &str, min: f64, max: f64) -> Result<f64, String> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|number| (min..=max).contains(number))
+        .ok_or_else(|| format!("must be a number between {min} and {max}"))
 }
 
 /// Split `paper-claude-switch launch …` so Claude Code argv is never parsed as a

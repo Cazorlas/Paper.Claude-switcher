@@ -40,3 +40,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-10] port | 7d stand-in from per-model weekly limits
 
 - Port of upstream claude-swap 29f0950, display only: an account with no overall 7d window (Team and Enterprise seats) shows its most relevant per-model weekly window, preferring one whose reset has not passed, then the most used. `statusline` prints `<alias> 5h 39% · Fable 4%` from the cached reading; the TUI table's 7d cell shows `<name> NN%`, or `F 4%` when the name does not fit. Pure pick in `usage::weekly_stand_in`; scoring ignores model windows. Tests in `tests/weekly_stand_in.rs`.
+
+## [2026-12-10] port | auto threshold and margin ranges
+
+- Port of upstream claude-swap b2123c2 as a range check: `auto --threshold` accepts 40 to 99.9 and `--margin` 0 to 50; anything else is a usage error (exit 2) naming both bounds. Before, `--threshold 0` blocked every tick and a threshold above 100 kept `auto` on an exhausted account. Parsers in `src/cli.rs`; tests in `tests/auto_threshold_range.rs`.

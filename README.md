@@ -135,8 +135,8 @@ paper-claude-switch --json auto --once      # one check, for cron / Task Schedul
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--threshold` | 90 | switch when the 5h or 7d window reaches this used % |
-| `--margin` | 10 | target must be at least this many points below the active account |
+| `--threshold` | 90 | switch when the 5h or 7d window reaches this used % (40 to 99.9) |
+| `--margin` | 10 | target must be at least this many points below the active account (0 to 50) |
 | `--interval` | 60 | seconds between checks |
 | `--cooldown` | 300 | minimum seconds between two switches |
 | `--once` | off | single check, then exit |
