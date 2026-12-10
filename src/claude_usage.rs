@@ -201,6 +201,167 @@ pub fn next_renewal(created_rfc3339: &str, now_unix: i64) -> Option<i64> {
     None
 }
 
+/// A strict `YYYY-MM-DD` calendar date; anything else (other widths, signs,
+/// impossible days) is None.
+fn parse_renewal_date(date: &str) -> Option<chrono::NaiveDate> {
+    let bytes = date.as_bytes();
+    let shaped = bytes.len() == 10
+        && bytes.iter().enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() }
+        });
+    if !shaped {
+        return None;
+    }
+    chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()
+}
+
+/// Renewal instant from a known renewal date `date` (`YYYY-MM-DD`, taken at
+/// 12:00 UTC): the date itself while it is still after `now_unix`, else the
+/// first monthly repeat (day clamped to the month's end) strictly after it.
+pub fn renewal_from_date(date: &str, now_unix: i64) -> Option<i64> {
+    use chrono::{Datelike, NaiveDate, NaiveTime};
+
+    let anchor = parse_renewal_date(date)?;
+    let noon = NaiveTime::from_hms_opt(12, 0, 0)?;
+    let first = anchor.and_time(noon).and_utc().timestamp();
+    if first > now_unix {
+        return Some(first);
+    }
+    let base = i64::from(anchor.year()) * 12 + i64::from(anchor.month0());
+    let now_month = chrono::DateTime::from_timestamp(now_unix, 0)
+        .map(|now| i64::from(now.year()) * 12 + i64::from(now.month0()))?;
+    // The anchor has passed: the repeat in now's month, or the one after it.
+    let start = (now_month - base).max(1);
+    for months in start..start + 3 {
+        let index = base + months;
+        let year = i32::try_from(index.div_euclid(12)).ok()?;
+        let month = u32::try_from(index.rem_euclid(12)).ok()? + 1;
+        let (next_year, next_month) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
+        let last_day = NaiveDate::from_ymd_opt(next_year, next_month, 1)?.pred_opt()?.day();
+        let day = NaiveDate::from_ymd_opt(year, month, anchor.day().min(last_day))?;
+        let instant = day.and_time(noon).and_utc().timestamp();
+        if instant > now_unix {
+            return Some(instant);
+        }
+    }
+    None
+}
+
+/// File in a profile folder that holds a manual renewal date. Anthropic keeps
+/// `subscriptionCreatedAt` on a plan upgrade although the billing cycle
+/// restarts, so the derived date can be wrong.
+pub const RENEWAL_FILE: &str = "renewal.json";
+
+/// Where the renewal date of a profile comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RenewalSource {
+    /// renewal.json, set for the subscription account.json describes now.
+    Override,
+    /// renewal.json exists but was set for another subscription: ignored.
+    Stale,
+    /// No usable override; derived from account.json.
+    Derived,
+    /// No date at all.
+    None,
+}
+
+impl RenewalSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Override => "override",
+            Self::Stale => "stale",
+            Self::Derived => "derived",
+            Self::None => "none",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenewalState {
+    /// The stored override date, when renewal.json holds one.
+    pub renews_on: Option<String>,
+    pub source: RenewalSource,
+    /// The renewal instant in force (unix seconds).
+    pub until: Option<i64>,
+}
+
+/// Renewal from account.json alone: Stripe renews a monthly plan on its
+/// creation day; other billing has no date Claude keeps locally.
+fn derived_renewal(account: &Value, now: i64) -> Option<i64> {
+    (account["billingType"].as_str() == Some("stripe_subscription"))
+        .then(|| account["subscriptionCreatedAt"].as_str())
+        .flatten()
+        .and_then(|created| next_renewal(created, now))
+}
+
+/// The renewal date of the profile in `dir` whose account.json is `account`:
+/// a renewal.json override when it parses and was set for the same
+/// `subscriptionCreatedAt`, else the date derived from account.json.
+pub fn renewal_state(dir: &std::path::Path, account: &Value, now: i64) -> RenewalState {
+    let stored = std::fs::read(dir.join(RENEWAL_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|stored| {
+            let date = stored["renewsOn"].as_str()?.to_owned();
+            parse_renewal_date(&date)?;
+            Some((date, stored["subscriptionCreatedAt"].clone()))
+        });
+    let derived = derived_renewal(account, now);
+    match stored {
+        Some((date, created)) if created == account["subscriptionCreatedAt"] => RenewalState {
+            until: renewal_from_date(&date, now),
+            renews_on: Some(date),
+            source: RenewalSource::Override,
+        },
+        Some((date, _)) => RenewalState {
+            renews_on: Some(date),
+            source: RenewalSource::Stale,
+            until: derived,
+        },
+        None => RenewalState {
+            renews_on: None,
+            source: if derived.is_some() { RenewalSource::Derived } else { RenewalSource::None },
+            until: derived,
+        },
+    }
+}
+
+fn read_account(dir: &std::path::Path) -> Result<Value> {
+    let path = dir.join("account.json");
+    let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+    serde_json::from_slice(&bytes).with_context(|| format!("parsing {}", path.display()))
+}
+
+/// `renewal_state` of the profile folder `dir`, now.
+pub fn read_renewal_state(dir: &std::path::Path) -> Result<RenewalState> {
+    Ok(renewal_state(dir, &read_account(dir)?, crate::auth::now_unix_secs()))
+}
+
+/// Store `date` (`YYYY-MM-DD`) as the renewal date of the profile in `dir`,
+/// tied to the subscription account.json describes now.
+pub fn write_renewal_override(dir: &std::path::Path, date: &str) -> Result<()> {
+    if parse_renewal_date(date).is_none() {
+        anyhow::bail!("invalid date '{date}': expected a real date as YYYY-MM-DD");
+    }
+    let account = read_account(dir)?;
+    let stored = serde_json::json!({
+        "renewsOn": date,
+        "subscriptionCreatedAt": account["subscriptionCreatedAt"].clone(),
+    });
+    let bytes = serde_json::to_vec_pretty(&stored)?;
+    crate::auth::atomic_write_private(&dir.join(RENEWAL_FILE), &bytes)
+}
+
+/// Remove the renewal override of the profile in `dir`; none is not an error.
+pub fn clear_renewal_override(dir: &std::path::Path) -> Result<()> {
+    let path = dir.join(RENEWAL_FILE);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("removing {}", path.display())),
+    }
+}
+
 /// Short plan name from the organization's rate-limit tier and type.
 pub fn plan_label(
     rate_limit_tier: Option<&str>,
@@ -406,12 +567,9 @@ pub fn read_profile(alias: &str) -> Result<Profile> {
         account["organizationType"].as_str(),
         credentials["claudeAiOauth"]["subscriptionType"].as_str(),
     );
-    // Stripe renews a monthly plan on its creation day; other billing has no
-    // date Claude keeps locally.
-    let subscription_until = (account["billingType"].as_str() == Some("stripe_subscription"))
-        .then(|| account["subscriptionCreatedAt"].as_str())
-        .flatten()
-        .and_then(|created| next_renewal(created, crate::auth::now_unix_secs()));
+    // A manual override (renewal.json) wins over the date derived from
+    // account.json while it belongs to the same subscription.
+    let subscription_until = renewal_state(&dir, &account, crate::auth::now_unix_secs()).until;
     Ok(Profile {
         alias: alias.to_owned(),
         dir,

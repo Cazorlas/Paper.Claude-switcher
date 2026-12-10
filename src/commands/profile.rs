@@ -260,6 +260,67 @@ pub(crate) fn rename_cmd(old: &str, new: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
+// ── renewal ──────────────────────────────────────────────
+
+/// Show, set (`date`) or remove (`clear`) the manual renewal date of a profile.
+pub(crate) fn renewal_cmd(alias: &str, date: Option<&str>, clear: bool, json: bool) -> Result<()> {
+    let profiles = claude_usage::profiles()?;
+    let by_index = resolve_profile_index(alias, &profiles);
+    let alias = by_index.as_deref().unwrap_or(alias);
+    let profile = profiles
+        .iter()
+        .find(|p| p.alias == alias)
+        .with_context(|| format!("profile '{alias}' not found"))?;
+    if clear {
+        claude_usage::clear_renewal_override(&profile.dir)?;
+    } else if let Some(date) = date {
+        claude_usage::write_renewal_override(&profile.dir, date)?;
+    }
+    let state = claude_usage::read_renewal_state(&profile.dir)?;
+    if json {
+        print_json(&serde_json::json!({
+            "alias": alias,
+            "renews_on": state.renews_on,
+            "source": state.source.as_str(),
+            "until": state.until,
+        }));
+        return Ok(());
+    }
+    let day = |until: Option<i64>| {
+        until
+            .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+            .map(|at| at.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|| "unknown".into())
+    };
+    let stored = state.renews_on.as_deref().unwrap_or("");
+    if clear {
+        println!("{}", color::success(&format!("Cleared the renewal override of {alias}")));
+    } else if date.is_some() {
+        println!("{}", color::success(&format!("Renewal date of {alias} set to {stored}")));
+    }
+    let line = match state.source {
+        claude_usage::RenewalSource::Override => format!(
+            "{alias}: next renewal {} (manual override, set to {stored})",
+            day(state.until)
+        ),
+        claude_usage::RenewalSource::Stale => format!(
+            "{alias}: override {stored} was set for an earlier subscription and is ignored; next renewal {} (from account.json). `paper-claude-switch renewal {alias} --clear` removes it",
+            day(state.until)
+        ),
+        claude_usage::RenewalSource::Derived => format!(
+            "{alias}: next renewal {} (from the subscription creation date in account.json)",
+            day(state.until)
+        ),
+        claude_usage::RenewalSource::None => format!(
+            "{alias}: no renewal date known; set one with `paper-claude-switch renewal {alias} YYYY-MM-DD`"
+        ),
+    };
+    if date.is_none() || clear {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 pub(crate) fn restore_cmd(alias: Option<&str>, as_alias: Option<&str>, json: bool) -> Result<()> {
     let Some(alias) = alias else {
         let deleted = profile::list_deleted()?;

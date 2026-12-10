@@ -86,12 +86,15 @@ Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after
 | Rename | `paper-claude-switch rename <old> <new>` |
 | Delete (archived, recoverable; the active account can't be deleted) | `paper-claude-switch delete <alias-or-number> [--yes]` |
 | List deleted accounts / bring one back | `paper-claude-switch restore` / `paper-claude-switch restore <alias> [--as <new>]` |
+| Show / set / clear an account's renewal date ("Plan until") | `paper-claude-switch renewal <alias-or-number>` / `... renewal <alias-or-number> 2027-01-10` / `... renewal <alias-or-number> --clear` |
 | Import the accounts Orca manages | `paper-claude-switch import-orca [--dry-run]` |
 | Refresh usage now, ignoring the cache | `paper-claude-switch list --force` |
 | Usable accounts first, then those at a limit by when they free up (`· usable in ~40m`; numbers stay as in plain `list`) | `paper-claude-switch list --usable-first` |
 | Open the data folder | `paper-claude-switch open` |
 | Check Claude Code version and setup | `paper-claude-switch doctor` |
 | Tokens sent and received per prompt and per account, from this computer's Claude Code logs | `paper-claude-switch tokens [--hours 24] [--limit 25]` |
+
+"Plan until" is normally derived from the subscription creation date Claude keeps in `account.json`. An upgrade (e.g. Pro to Max) restarts the billing cycle, but the API keeps the old `subscriptionCreatedAt`, so that date can be wrong. `renewal <alias> YYYY-MM-DD` stores the date claude.ai shows in `profiles/<alias>/renewal.json`. `list`, `--json list` and the TUI then use it, repeating it monthly. The override is ignored ("stale") once the account's subscription creation date changes. `renewal <alias>` shows the date in use and where it comes from (add `--json` for `{alias, renews_on, source, until}`), and `--clear` removes the override.
 
 `tokens` reads Claude Code's local transcripts only (no network) and never shows or stores prompt or reply text. Each request is credited to the account that was live when it was sent, from the switch journal `use` keeps in `~/.paper-claude-switch/switches.jsonl` (account and organization ids only, trimmed to 8 days), so per-account figures are an estimate; a request less than 60 s after a switch is counted as uncertain.
 

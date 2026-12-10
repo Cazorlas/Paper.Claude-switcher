@@ -150,6 +150,7 @@ fn command_name(cmd: &Commands) -> &'static str {
         Commands::List { .. } => "list",
         Commands::Rename { .. } => "rename",
         Commands::Delete { .. } => "delete",
+        Commands::Renewal { .. } => "renewal",
         Commands::Restore { .. } => "restore",
         Commands::Login { .. } => "login",
         Commands::ImportOrca { .. } => "import-orca",
@@ -228,6 +229,9 @@ async fn dispatch(
             commands::restore_cmd(alias.as_deref(), as_alias.as_deref(), json)?
         }
         Commands::Delete { alias, yes } => commands::delete_cmd(&alias, yes, json)?,
+        Commands::Renewal { alias, date, clear } => {
+            commands::renewal_cmd(&alias, date.as_deref(), clear, json)?
+        }
         Commands::Login { alias } => commands::login_cmd(alias.as_deref(), json)?,
         Commands::ImportOrca { from, dry_run } => {
             commands::import_orca_cmd(from.as_deref(), dry_run, json)?

@@ -116,6 +116,26 @@ Examples:
         #[arg(long, short)]
         yes: bool,
     },
+    /// Show, set or clear a profile's renewal date ("Plan until") by hand
+    #[command(
+        after_help = "\"Plan until\" is derived from the subscription creation date Claude keeps in account.json. An upgrade (e.g. Pro to Max) restarts the billing cycle but keeps the old creation date, so the derived date can be wrong: set the date claude.ai shows instead. The override is ignored once the account's subscription creation date changes.
+
+Examples:
+  paper-claude-switch renewal personal
+  paper-claude-switch renewal personal 2027-01-10
+  paper-claude-switch renewal 2 --clear
+  paper-claude-switch --json renewal personal"
+    )]
+    Renewal {
+        /// Profile alias or its number in `list`
+        alias: String,
+        /// Next renewal date as YYYY-MM-DD (omit to show the date in force)
+        #[arg(conflicts_with = "clear")]
+        date: Option<String>,
+        /// Remove the override and go back to the derived date
+        #[arg(long)]
+        clear: bool,
+    },
     /// List deleted profiles, or restore one (newest archive) by alias
     Restore {
         /// Deleted profile alias (omit to list what can be restored)
