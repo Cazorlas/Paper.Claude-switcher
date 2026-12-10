@@ -18,7 +18,7 @@ use axum::{
 };
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc};
 use claude_switch::claude_api::{Endpoints, ProfileStatus, fetch_profile};
-use claude_switch::claude_usage::{next_renewal, plan_label};
+use claude_switch::claude_usage::{next_renewal, plan_label, renewal_from_date};
 use serde_json::{Value, json};
 
 fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> i64 {
@@ -63,6 +63,69 @@ fn next_renewal_is_strictly_after_now() {
 #[test]
 fn next_renewal_of_garbage_is_none() {
     assert_eq!(next_renewal("not a date", at(2026, 10, 8, 0, 0)), None);
+}
+
+/// R1: an override date still ahead is the renewal itself, at 12:00 UTC.
+#[test]
+fn renewal_from_date_returns_a_future_anchor_as_is() {
+    assert_eq!(
+        renewal_from_date("2027-01-10", at(2026, 12, 11, 0, 0)),
+        Some(at(2027, 1, 10, 12, 0))
+    );
+}
+
+/// R2: once the anchor has passed, the renewal is the same day next month.
+#[test]
+fn renewal_from_date_after_the_anchor_is_next_month() {
+    assert_eq!(
+        renewal_from_date("2027-01-10", at(2027, 1, 10, 13, 0)),
+        Some(at(2027, 2, 10, 12, 0))
+    );
+}
+
+/// R2b: at the anchor instant itself the renewal is a month later.
+#[test]
+fn renewal_from_date_exactly_at_the_anchor_is_next_month() {
+    assert_eq!(
+        renewal_from_date("2027-01-10", at(2027, 1, 10, 12, 0)),
+        Some(at(2027, 2, 10, 12, 0))
+    );
+}
+
+/// R3: months later, before the day of the month, the renewal is this month.
+#[test]
+fn renewal_from_date_months_later_before_the_day_is_this_month() {
+    assert_eq!(
+        renewal_from_date("2027-01-10", at(2027, 4, 5, 0, 0)),
+        Some(at(2027, 4, 10, 12, 0))
+    );
+}
+
+/// R3b: months later, after the day of the month, the renewal is next month.
+#[test]
+fn renewal_from_date_months_later_after_the_day_is_next_month() {
+    assert_eq!(
+        renewal_from_date("2027-01-10", at(2027, 4, 11, 0, 0)),
+        Some(at(2027, 5, 10, 12, 0))
+    );
+}
+
+/// R4: a 31st falls back to the last day of a shorter month.
+#[test]
+fn renewal_from_date_clamps_to_the_last_day_of_short_months() {
+    assert_eq!(
+        renewal_from_date("2027-01-31", at(2027, 2, 10, 0, 0)),
+        Some(at(2027, 2, 28, 12, 0))
+    );
+}
+
+/// R5: anything that is not a real YYYY-MM-DD date is None.
+#[test]
+fn renewal_from_date_of_garbage_is_none() {
+    let now = at(2026, 12, 11, 0, 0);
+    for date in ["2027-13-01", "2027-02-30", "abc", ""] {
+        assert_eq!(renewal_from_date(date, now), None, "{date:?}");
+    }
 }
 
 /// P5
@@ -403,4 +466,155 @@ async fn profile_endpoint_failure_does_not_fail_the_rows() {
         let account = row["account"].as_object().unwrap();
         assert_eq!(account.get("subscription_status"), Some(&Value::Null), "{row}");
     }
+}
+
+// ── C1-C7: the renewal override ──────────────────────────
+
+const ALIAS: &str = "personal";
+
+/// A fixture with `personal` as the only saved profile.
+async fn single_profile() -> Fixture {
+    let f = Fixture::new(false).await;
+    fs::remove_dir_all(f.path("app/profiles/work")).unwrap();
+    f
+}
+
+/// D: today plus 20 days as `YYYY-MM-DD`, and D at 12:00 UTC in unix seconds.
+fn override_date() -> (String, i64) {
+    let date = Utc::now().date_naive() + chrono::Duration::days(20);
+    let until = date.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+    (date.format("%Y-%m-%d").to_string(), until)
+}
+
+fn assert_success(output: &Output) {
+    assert!(output.status.success(), "status: {}; stdout: {}; stderr: {}",
+        output.status, String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr));
+}
+
+impl Fixture {
+    fn renewal_file(&self) -> PathBuf {
+        self.path("app/profiles").join(ALIAS).join("renewal.json")
+    }
+
+    /// The JSON object of a successful `--json renewal <alias>`.
+    fn renewal_state(&self) -> Value {
+        let output = self.run(&["--json", "renewal", ALIAS]);
+        assert_success(&output);
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!(
+            "invalid JSON: {error}; stdout: {}", String::from_utf8_lossy(&output.stdout)))
+    }
+
+    /// `subscription_until` of the `personal` row of a successful `--json list`.
+    fn listed_until(&self) -> Value {
+        let rows = self.rows(&["--json", "list"]);
+        let row = rows.iter().find(|row| row["alias"] == ALIAS)
+            .unwrap_or_else(|| panic!("no {ALIAS} row: {rows:?}"));
+        row["account"]["subscription_until"].clone()
+    }
+
+    fn assert_override_stored(&self, date: &str, created: &str) {
+        let stored: Value = serde_json::from_slice(&fs::read(self.renewal_file()).unwrap()).unwrap();
+        assert_eq!(stored["renewsOn"], date, "{stored}");
+        assert_eq!(stored["subscriptionCreatedAt"], created, "{stored}");
+    }
+}
+
+/// C1: a set override is stored next to the profile and drives `list`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_override_applies_to_list() {
+    let f = single_profile().await;
+    let (date, until) = override_date();
+
+    assert_success(&f.run(&["renewal", ALIAS, &date]));
+
+    f.assert_override_stored(&date, PERSONAL_CREATED);
+    assert_eq!(f.listed_until(), until);
+}
+
+/// C2: with no date the command shows the override in force.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_shows_the_override() {
+    let f = single_profile().await;
+    let (date, until) = override_date();
+    assert_success(&f.run(&["renewal", ALIAS, &date]));
+
+    let state = f.renewal_state();
+
+    assert_eq!(state["alias"], ALIAS, "{state}");
+    assert_eq!(state["renews_on"], date.as_str(), "{state}");
+    assert_eq!(state["source"], "override", "{state}");
+    assert_eq!(state["until"], until, "{state}");
+}
+
+/// C3: the profile can be named by its list number.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_override_by_number() {
+    let f = single_profile().await;
+    let (date, until) = override_date();
+
+    assert_success(&f.run(&["renewal", "1", &date]));
+
+    f.assert_override_stored(&date, PERSONAL_CREATED);
+    assert_eq!(f.listed_until(), until);
+}
+
+/// C4: --clear removes the override and the derived date comes back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_clear_restores_the_derived_date() {
+    let f = single_profile().await;
+    let (date, _) = override_date();
+    assert_success(&f.run(&["renewal", ALIAS, &date]));
+
+    assert_success(&f.run(&["renewal", ALIAS, "--clear"]));
+
+    assert!(!f.renewal_file().exists(), "renewal.json removed");
+    let now = Utc::now().timestamp();
+    assert_eq!(f.listed_until(), expected_renewal(PERSONAL_CREATED, now));
+    let state = f.renewal_state();
+    assert_eq!(state["source"], "derived", "{state}");
+    assert_eq!(state["renews_on"], Value::Null, "{state}");
+}
+
+/// C5: an override set for another subscription is ignored once the
+/// account's subscriptionCreatedAt changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_override_of_another_subscription_is_stale() {
+    let f = single_profile().await;
+    let (date, _) = override_date();
+    assert_success(&f.run(&["renewal", ALIAS, &date]));
+    let created2 = "2025-03-15T08:00:00Z";
+    let renewed = account("U1", "a@x.com", "default_claude_max_5x", created2);
+    // The live login is this account too: change both so a sync cannot undo it.
+    write_json(f.path("claude/.claude.json"), &json!({"oauthAccount": renewed}));
+    write_json(f.path("app/profiles").join(ALIAS).join("account.json"), &renewed);
+
+    let now = Utc::now().timestamp();
+    assert_eq!(f.listed_until(), expected_renewal(created2, now));
+    let state = f.renewal_state();
+    assert_eq!(state["source"], "stale", "{state}");
+}
+
+/// C6: an impossible date is refused and nothing is stored.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_rejects_a_bad_date() {
+    let f = single_profile().await;
+
+    let output = f.run(&["renewal", ALIAS, "2027-02-30"]);
+
+    assert!(!output.status.success(), "stdout: {}", String::from_utf8_lossy(&output.stdout));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("YYYY-MM-DD"), "stderr: {stderr}");
+    assert!(!f.renewal_file().exists(), "renewal.json not created");
+}
+
+/// C7: an unknown profile is an error.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renewal_of_an_unknown_profile_fails() {
+    let f = single_profile().await;
+
+    let output = f.run(&["renewal", "nobody", "2027-01-10"]);
+
+    assert!(!output.status.success(), "stdout: {}", String::from_utf8_lossy(&output.stdout));
+    assert!(!f.path("app/profiles/nobody/renewal.json").exists());
 }
