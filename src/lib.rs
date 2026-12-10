@@ -20,6 +20,7 @@ mod logging;
 mod output;
 mod profile;
 mod signals;
+pub mod tokens;
 mod tui;
 mod update;
 pub mod usage;

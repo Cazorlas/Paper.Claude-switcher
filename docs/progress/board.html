@@ -34,7 +34,8 @@ code{font-family:var(--mono);font-size:13px}
 <tr><td>T8/T9</td><td><code>auto</code> with a blind active account (429 pause, frozen reading): waits <code>300 s + 2×interval</code>, then moves only to an account read this tick with room; never back to the account it left until that one is read again; <code>active-usage-stale</code> / <code>no-verified-target</code> events (exit 2), switch <code>trigger</code> in JSON. 16 locked tests; lib 196 + ratelimit pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T10</td><td><code>[usage] request_log = true</code>: one log line per usage request (outcome, token tag, pid, exe, request ids, retry-after); off by default. lib 203 + claude_api pass.</td><td><span class="st done">done</span></td></tr>
 <tr><td>T11/T12</td><td>An idle account is asked for usage with its stored token first; its refresh token is spent only after a 401, under the app lock (token rotated by another process is tried first). 401-mock tests 8 + claude_api 15 + claude_cli 10 pass.</td><td><span class="st done">done</span></td></tr>
-<tr><td>Next</td><td><code>tokens</code> (T13 red: transcript ledger); scratch-profile <code>login</code>; release.</td><td><span class="st todo">todo</span></td></tr>
+<tr><td>T13/T14</td><td><code>tokens</code> part A: <code>claude_switch::tokens::Ledger</code> reads Claude Code transcripts incrementally, tokens per typed prompt; cache keyed by path hash, no text or paths. tokens_ledger 17 + lib 203 pass.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Next</td><td><code>tokens</code> part B: switch journal, per-account crediting, the command; scratch-profile <code>login</code>; release.</td><td><span class="st todo">todo</span></td></tr>
 </table></div>
 </section>
 <section id="update-rename">
