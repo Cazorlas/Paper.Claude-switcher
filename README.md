@@ -92,6 +92,8 @@ Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after
 
 Global flags: `--json` / `--json-pretty` (machine-readable output), `--proxy <url>`, `--color always|never`, `--debug`. Settings live in `~/.paper-claude-switch/config.toml` (also editable in the `tui` Settings tab).
 
+To find out what is spending your usage rate limit (HTTP 429), add `request_log = true` under `[usage]` in that file (off by default, not in the Settings tab). Each Claude usage request then logs one line with its outcome, a short non-secret tag of the token, the process id and name, and the server's request ids (plus `retry-after` on a 429). The tag only tells tokens apart; the token itself is never logged.
+
 To remove accounts you no longer use: `list`, then `delete <alias>` or `delete 2` for account number 2. Numbers follow the current `list` order; a profile literally named `2` takes priority over position 2. Numbers shift after each deletion, so run `list` again before deleting another account by number. Deleting is not final: `restore` lists what was deleted and `restore <alias>` brings the newest archive back (use `--as` if the name is taken). Archives live in `~/.paper-claude-switch/deleted-profiles`. `auto` only switches between saved accounts, so deleting an account also takes it out of rotation.
 
 ### Using with Orca

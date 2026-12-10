@@ -599,6 +599,9 @@ mod tests {
             network,
             tui,
             use_cfg,
+            // `[usage] request_log` is a diagnostics switch set in config.toml
+            // only; it has no settings-tab control.
+            usage: _,
         } = AppConfig::default();
         let crate::config::ProxyConfig {
             url: _,

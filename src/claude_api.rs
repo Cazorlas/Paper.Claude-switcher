@@ -255,6 +255,55 @@ pub fn claude_code_user_agent() -> String {
     format!("claude-cli/{version} (external, cli)")
 }
 
+/// A server- or system-supplied value made safe for one log line.
+fn log_safe(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || " ._:-".contains(*c))
+        .take(64)
+        .collect()
+}
+
+/// Non-secret 12-hex-char tag of a token. `DefaultHasher` is not stable across
+/// Rust releases, so the tag only tells tokens apart within one run of the program.
+fn token_tag(token: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    token.hash(&mut hasher);
+    format!("{:012x}", hasher.finish() & 0xffff_ffff_ffff)
+}
+
+fn exe_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// The `usage.request_log` line; `headers` is `None` when there was no response.
+fn usage_log_line(
+    outcome: &str,
+    token: &str,
+    headers: Option<&reqwest::header::HeaderMap>,
+    pid: u32,
+    exe: &str,
+) -> String {
+    let mut line = format!(
+        "usage request: {outcome} token {} pid {pid} ({})",
+        token_tag(token),
+        log_safe(exe)
+    );
+    let retry_after = (outcome == "http-429").then_some("retry-after");
+    for name in ["request-id", "x-request-id", "cf-ray"].into_iter().chain(retry_after) {
+        if let Some(value) = headers.and_then(|headers| headers.get(name)) {
+            let value = log_safe(&String::from_utf8_lossy(value.as_bytes()));
+            line.push_str(&format!(" {name} {value}"));
+        }
+    }
+    line
+}
+
 pub async fn fetch_usage(
     client: &reqwest::Client,
     ep: &Endpoints,
@@ -272,8 +321,21 @@ pub async fn fetch_usage(
         .header("User-Agent", claude_code_user_agent())
         .header("x-app", "cli")
         .send()
-        .await
-        .map_err(|error| UsageError::Network(error.to_string()))?;
+        .await;
+    if crate::config::get().usage.request_log {
+        let (outcome, headers) = match &response {
+            Ok(response) => (
+                format!("http-{}", response.status().as_u16()),
+                Some(response.headers()),
+            ),
+            Err(_) => ("network".to_owned(), None),
+        };
+        tracing::info!(
+            "{}",
+            usage_log_line(&outcome, access_token, headers, std::process::id(), &exe_name())
+        );
+    }
+    let response = response.map_err(|error| UsageError::Network(error.to_string()))?;
     let status = response.status();
     if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
         let retry_after = response
@@ -690,4 +752,47 @@ fn access_token(oauth: &Value) -> Result<&str, UsageError> {
         .and_then(Value::as_str)
         .filter(|token| !token.is_empty())
         .ok_or(UsageError::Unauthorized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{log_safe, token_tag, usage_log_line};
+    use reqwest::header::{HeaderMap, HeaderValue};
+
+    #[test]
+    fn log_safe_drops_line_breaks() {
+        assert_eq!(log_safe("abc\r\nX-Fake: 1"), "abcX-Fake: 1");
+    }
+
+    #[test]
+    fn log_safe_cuts_to_64_chars() {
+        let value: String = ('0'..='9').cycle().take(70).collect();
+        assert_eq!(log_safe(&value), value[..64]);
+    }
+
+    #[test]
+    fn log_safe_drops_non_ascii() {
+        assert_eq!(log_safe("é漢"), "");
+    }
+
+    #[test]
+    fn usage_log_line_for_a_429_names_headers_and_hides_the_token() {
+        let mut headers = HeaderMap::new();
+        headers.insert("retry-after", HeaderValue::from_static("120"));
+        headers.insert("request-id", HeaderValue::from_static("req_1"));
+        let line = usage_log_line("http-429", "sk-secret-token", Some(&headers), 42, "cs.exe");
+        assert!(line.contains("http-429"), "{line}");
+        assert!(line.contains("retry-after 120"), "{line}");
+        assert!(line.contains("request-id req_1"), "{line}");
+        assert!(!line.contains("sk-secret-token"), "{line}");
+    }
+
+    #[test]
+    fn token_tag_is_12_hex_chars_and_tells_tokens_apart() {
+        let tag = token_tag("token-a");
+        assert_eq!(tag, token_tag("token-a"));
+        assert_ne!(tag, token_tag("token-b"));
+        assert_eq!(tag.len(), 12);
+        assert!(tag.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')), "{tag}");
+    }
 }

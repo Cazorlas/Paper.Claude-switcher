@@ -20,6 +20,14 @@ pub struct AppConfig {
     pub tui: TuiConfig,
     #[serde(rename = "use")]
     pub use_cfg: UseConfig,
+    pub usage: UsageConfig,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsageConfig {
+    /// Log one line per Claude usage request (default: false)
+    pub request_log: bool,
 }
 
 impl AppConfig {
@@ -278,6 +286,20 @@ mod tests {
         let config = load_from_str("").unwrap();
 
         assert_eq!(config.tui.auto_refresh_interval_secs, 300);
+    }
+
+    #[test]
+    fn usage_request_log_is_off_by_default() {
+        let config = load_from_str("").unwrap();
+
+        assert!(!config.usage.request_log);
+    }
+
+    #[test]
+    fn usage_request_log_can_be_turned_on() {
+        let config = load_from_str("[usage]\nrequest_log = true").unwrap();
+
+        assert!(config.usage.request_log);
     }
 
 }
