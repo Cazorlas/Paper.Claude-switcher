@@ -216,25 +216,50 @@ async fn claude_api_13_expired_active_token_never_refreshes() {
 }
 
 #[tokio::test]
-async fn claude_api_14_inactive_rotation_persisted_before_usage() {
+async fn claude_api_14_inactive_rotation_after_401() {
+    use std::sync::{Arc, Mutex};
+    use axum::{extract::State, http::HeaderMap, response::IntoResponse};
+
+    // Usage answers 401 for `old` and 200 for `new`; calls are recorded in order.
+    type Calls = Arc<Mutex<Vec<String>>>;
+    async fn usage(State(calls): State<Calls>, headers: HeaderMap) -> axum::response::Response {
+        let token = headers.get("authorization").and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("").to_owned();
+        calls.lock().unwrap().push(format!("usage:{token}"));
+        match token.as_str() {
+            "new" => axum::Json(row_one()).into_response(),
+            _ => StatusCode::UNAUTHORIZED.into_response(),
+        }
+    }
+    async fn token(State(calls): State<Calls>) -> axum::response::Response {
+        calls.lock().unwrap().push("token".to_owned());
+        axum::Json(rotation()).into_response()
+    }
+
     let dir = profile(oauth(now_ms() - 60_000));
     let path = dir.path().join("credentials.json");
-    let server = ClaudeServer::start(
-        MockResponse::json(StatusCode::OK, row_one()),
-        MockResponse::json(StatusCode::OK, rotation()), None, Some(path.clone()),
-    ).await;
-    assert_eq!(usage_for_profile(&client(), &server.endpoints, dir.path(), false, None).await,
-        Ok(expected_usage()));
-    let calls = server.calls();
-    assert_eq!(calls.token_bodies.len(), 1);
-    assert_eq!(calls.usage_headers.len(), 1);
-    assert_eq!(calls.usage_headers[0]["authorization"], "Bearer new");
+    let calls: Calls = Arc::default();
+    let app = axum::Router::new()
+        .route("/api/oauth/usage", axum::routing::get(usage))
+        .route("/v1/oauth/token", axum::routing::post(token))
+        .with_state(calls.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let endpoints = claude_switch::claude_api::Endpoints {
+        api_base: base.clone(),
+        token_url: format!("{base}/v1/oauth/token"),
+    };
+
+    let result = usage_for_profile(&client(), &endpoints, dir.path(), false, None).await;
+    server.abort();
+    assert_eq!(*calls.lock().unwrap(), vec!["usage:old", "token", "usage:new"]);
+    assert_eq!(result, Ok(expected_usage()));
     let saved: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     assert_eq!(saved["claudeAiOauth"]["refreshToken"], "rt2");
     assert_eq!(saved["claudeAiOauth"]["accessToken"], "new");
     assert_eq!(saved["claudeAiOauth"]["subscriptionType"], "max");
     assert_eq!(saved["unrelated"], json!({"keep": true}));
-    assert_eq!(calls.credentials_at_usage, vec![saved]);
 }
 
 #[tokio::test]
