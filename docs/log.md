@@ -20,3 +20,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-09] update | identity 2.1.337; v0.6.9
 
 - [[claude-api-identity]]: changelog checked through 2.1.337, no credential, token or usage/reset endpoint change.
+
+## [2026-12-10] update | identity 2.1.341; v0.6.10
+
+- [[claude-api-identity]]: changelog checked through 2.1.341, no credential, token or usage/reset endpoint change. Note for switching users: since 2.1.339 Claude Code asks before continuing a session on a different account (`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` turns it off; `claude -p` needs `--allow-account-switch`, rolling out in 2.1.341).

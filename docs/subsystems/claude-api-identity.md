@@ -2,13 +2,13 @@
 title: Claude API client and the Claude Code request identity
 type: subsystem
 created: 2026-12-01
-updated: 2026-12-09
+updated: 2026-12-10
 sources:
   - code: src/claude_api.rs
   - code: src/claude_usage.rs
   - code: README.md
   - ext: https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md
-verified_at: 6f7061d
+verified_at: fe397ec
 ---
 
 # Claude API client and the Claude Code request identity
@@ -44,7 +44,7 @@ Done as a "chore: match Claude Code X; vY" commit, see [[release]]:
 
 1. Read the changelog entries since the current identity. Look for changes to where
    credentials live (`~/.claude/.credentials.json`, `~/.claude.json`), the OAuth token
-   format, or the usage/reset endpoints. A keyword search of the changelog through 2.1.337 found no such change.
+   format, or the usage/reset endpoints. A keyword search of the changelog through 2.1.341 found no such change.
 2. Set `CLAUDE_CODE_VERSION` and its doc-comment example to the latest changelog version.
 3. Update the version and "checked on" date in the README paragraph about the identity.
 4. Bump the switcher version in all four places listed in [[release]].
