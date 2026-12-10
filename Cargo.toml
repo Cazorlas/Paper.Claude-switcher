@@ -1,12 +1,12 @@
 [package]
 name = "paper-claude-switch"
-version = "0.6.10"
+version = "0.6.11"
 edition = "2024"
 rust-version = "1.88"
-description = "Claude Code account switcher - multi-profile manager with usage dashboard"
+description = "Multi-account switcher for Claude Code (CLI and VS Code extension) with a usage dashboard and automatic switching before the usage limit"
 license = "MIT"
 repository = "https://github.com/Cazorlas/Paper.Claude-switcher"
-keywords = ["claude", "anthropic", "account", "switcher", "cli"]
+keywords = ["claude", "claude-code", "anthropic", "account-switcher", "cli"]
 categories = ["command-line-utilities"]
 
 [lib]

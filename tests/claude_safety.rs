@@ -228,7 +228,7 @@ fn help_texts_name_claude_not_codex() {
     };
     let top = help(&["--help"]);
     assert!(top.contains("Claude"), "{top}");
-    for sub in ["use", "auto", "list", "rename", "delete", "restore", "login", "self-update",
+    for sub in ["use", "auto", "list", "rename", "delete", "restore", "login", "update",
         "launch", "tui", "open", "doctor"] {
         let text = help(&[sub, "--help"]);
         assert!(!text.is_empty(), "no help for {sub}");

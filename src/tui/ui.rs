@@ -236,7 +236,7 @@ fn render_help_popup(
             ("auto", "switch automatically near the limit; stop with Ctrl+C or close the window"),
             ("launch [alias]", "switch to the account, then start Claude Code"),
             ("delete / restore", "remove an account / bring a deleted one back"),
-            ("self-update", "update to the newest version"),
+            ("update", "update to the newest version"),
             ("uninstall", "remove the program (asks before deleting your data)"),
         ] {
             let mut spans: Vec<Span<'static>> = Vec::new();

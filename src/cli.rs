@@ -18,7 +18,7 @@ pub enum ColorMode {
     version = concat!(env!("CARGO_PKG_VERSION"), "\n", env!("CARGO_PKG_REPOSITORY")),
     about = "Claude Code account switcher - multi-profile manager with usage dashboard\nhttps://github.com/Cazorlas/Paper.Claude-switcher",
     long_about = None,
-    after_help = "Examples:\n  paper-claude-switch list\n  paper-claude-switch use\n  paper-claude-switch rename old-alias new-alias\n  paper-claude-switch self-update --check\n\nRun `paper-claude-switch <command> --help` for command-specific options."
+    after_help = "Examples:\n  paper-claude-switch list\n  paper-claude-switch use\n  paper-claude-switch rename old-alias new-alias\n  paper-claude-switch update --check\n\nRun `paper-claude-switch <command> --help` for command-specific options."
 )]
 pub struct Cli {
     /// Output as compact JSON
@@ -140,9 +140,10 @@ Examples:
     },
     /// Check for a newer version (`--check`) or update this binary
     #[command(
-        after_help = "Examples:\n  paper-claude-switch self-update --check\n  paper-claude-switch self-update\n\nOnly the TUI checks automatically at startup. Other commands never check automatically."
+        alias = "self-update",
+        after_help = "Examples:\n  paper-claude-switch update --check\n  paper-claude-switch update\n\nOnly the TUI checks automatically at startup. Other commands never check automatically."
     )]
-    SelfUpdate {
+    Update {
         /// Check whether a newer version is available without installing it
         #[arg(long)]
         check: bool,
@@ -313,6 +314,15 @@ mod tests {
 
     fn argv(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn update_command_also_answers_to_its_old_name_self_update() {
+        for name in ["update", "self-update"] {
+            let cli = Cli::try_parse_from(["paper-claude-switch", name, "--check"])
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(matches!(cli.command, Commands::Update { check: true }), "{name}");
+        }
     }
 
     fn parse_launch(raw_args: &[&str]) -> (bool, Option<String>, Option<String>, Vec<String>) {

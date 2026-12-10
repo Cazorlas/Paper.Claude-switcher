@@ -20,9 +20,9 @@ function latestVersion() {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
-// `self-update [--check]`: handled here because a running binary cannot be replaced
+// `update [--check]` (old name `self-update` still works): handled here because a running binary cannot be replaced
 // (Windows locks it), and a background `auto` keeps it running.
-if (args[0] === "self-update") {
+if (args[0] === "update" || args[0] === "self-update") {
   const latest = latestVersion();
   if (!latest) {
     console.error("paper-claude-switch: cannot reach the npm registry (is npm on PATH?)");
@@ -99,7 +99,7 @@ try {
     spawn(process.execPath, ["-e", code], { detached: true, stdio: "ignore" }).unref();
   }
   if (info.latest && newer(info.latest, current) && process.stderr.isTTY && !args.includes("--json") && !args.includes("--json-pretty") && args[0] !== "auto") {
-    console.error(`paper-claude-switch ${info.latest} is available (you have ${current}); run: paper-claude-switch self-update`);
+    console.error(`paper-claude-switch ${info.latest} is available (you have ${current}); run: paper-claude-switch update`);
   }
 } catch {}
 

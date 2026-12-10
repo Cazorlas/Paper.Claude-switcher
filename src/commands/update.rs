@@ -1,12 +1,12 @@
 use crate::output::print_json;
 use anyhow::Result;
 
-// ── self-update ──────────────────────────────────────────
+// ── update ──────────────────────────────────────────
 
-const UPDATE_HINT: &str = "update with `paper-claude-switch self-update` from the npm install, or reinstall (`npm i -g paper-claude-switch@latest` / `cargo install --git https://github.com/Cazorlas/Paper.Claude-switcher`)";
+const UPDATE_HINT: &str = "update with `paper-claude-switch update` from the npm install, or reinstall (`npm i -g paper-claude-switch@latest` / `cargo install --git https://github.com/Cazorlas/Paper.Claude-switcher`)";
 
 /// Reached only when the binary runs directly: an npm install routes
-/// `self-update` to the launcher, which owns the update.
+/// `update` to the launcher, which owns the update.
 pub(crate) fn self_update_cmd(check: bool, json: bool) -> Result<()> {
     if check {
         if json {

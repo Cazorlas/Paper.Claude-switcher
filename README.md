@@ -37,7 +37,7 @@ Or build from source (Rust 1.88+):
 cargo install --git https://github.com/Cazorlas/Paper.Claude-switcher
 ```
 
-Data lives in `~/.paper-claude-switch` (override with `PAPER_CLAUDE_SWITCH_HOME`). Update with `paper-claude-switch self-update`.
+Data lives in `~/.paper-claude-switch` (override with `PAPER_CLAUDE_SWITCH_HOME`). Update with `paper-claude-switch update`.
 
 ## Setup (first time)
 
@@ -100,11 +100,11 @@ To remove accounts you no longer use: `list`, then `delete <alias>` or `delete 2
 ### Update / uninstall
 
 ```bash
-paper-claude-switch self-update --check   # is there a newer version?
-paper-claude-switch self-update           # update (npm installs)
+paper-claude-switch update --check   # is there a newer version?
+paper-claude-switch update           # update (npm installs)
 ```
 
-Once a day the command looks for a newer version in the background and prints a one-line hint when there is one; it never installs by itself. `self-update` closes a running `auto` (Windows locks the running `.exe`) and runs `npm i -g paper-claude-switch@latest`; start `auto` again afterwards. Installed with cargo? Re-run `cargo install --git https://github.com/Cazorlas/Paper.Claude-switcher`.
+Once a day the command looks for a newer version in the background and prints a one-line hint when there is one; it never installs by itself. `update` closes a running `auto` (Windows locks the running `.exe`) and runs `npm i -g paper-claude-switch@latest`; start `auto` again afterwards. The old name `self-update` still works. Installed with cargo? Re-run `cargo install --git https://github.com/Cazorlas/Paper.Claude-switcher`.
 
 ### Uninstall
 

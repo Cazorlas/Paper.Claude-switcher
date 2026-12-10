@@ -20,6 +20,15 @@ code{font-family:var(--mono);font-size:13px}
 </style>
 <main>
 <header><h1>paper-claude-switch</h1><p class="sub">Progress board. Branch <code>collab/main/claude-switch</code>. Newest task on top.</p></header>
+<section id="update-rename">
+<h2>Rename <code>self-update</code> to <code>update</code>; v0.6.11</h2>
+<p class="sub">Started 2026-12-10. Small rename, handled directly.</p>
+<div class="wrap"><table>
+<tr><th>Step</th><th>What</th><th>Status</th></tr>
+<tr><td>Implementation</td><td>clap command <code>update</code> with alias <code>self-update</code>; npm launcher accepts both; README, TUI help, Cargo/npm descriptions and keywords.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Tests</td><td><code>cargo +stable-x86_64-pc-windows-gnu test -j 1 --locked</code>: 341 passed, 0 failed (new: both names parse).</td><td><span class="st done">done</span></td></tr>
+</table></div>
+</section>
 <section id="claude-2-1-341">
 <h2>Refresh Claude Code request identity to 2.1.341; v0.6.10</h2>
 <p class="sub">Started 2026-12-10. Mechanical version change, handled directly.</p>

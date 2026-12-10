@@ -1,5 +1,5 @@
 //! Version information. Updates come from the npm launcher (`npm/bin/cli.js`
-//! handles `self-update`) or from `cargo install`; the binary never replaces
+//! handles `update`) or from `cargo install`; the binary never replaces
 //! itself.
 
 pub fn current_version() -> &'static str {

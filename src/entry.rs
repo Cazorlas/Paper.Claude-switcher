@@ -153,7 +153,7 @@ fn command_name(cmd: &Commands) -> &'static str {
         Commands::Restore { .. } => "restore",
         Commands::Login { .. } => "login",
         Commands::ImportOrca { .. } => "import-orca",
-        Commands::SelfUpdate { .. } => "self-update",
+        Commands::Update { .. } => "update",
         Commands::Launch { .. } => "launch",
         Commands::Statusline { .. } => "statusline",
         Commands::Tui => "tui",
@@ -185,7 +185,7 @@ async fn dispatch(
             &cmd,
             Commands::Login { .. }
                 | Commands::ImportOrca { .. }
-                | Commands::SelfUpdate { .. }
+                | Commands::Update { .. }
                 | Commands::Open
                 | Commands::Launch { .. }
                 | Commands::Statusline { .. }
@@ -228,7 +228,7 @@ async fn dispatch(
         Commands::ImportOrca { from, dry_run } => {
             commands::import_orca_cmd(from.as_deref(), dry_run, json)?
         }
-        Commands::SelfUpdate { check } => commands::self_update_cmd(check, json)?,
+        Commands::Update { check } => commands::self_update_cmd(check, json)?,
         Commands::Launch { alias, args, .. } => {
             let args = merge_launch_args(args, launch_passthrough);
             commands::launch_cmd(alias.as_deref(), args, json).await?
