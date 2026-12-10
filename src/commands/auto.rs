@@ -381,3 +381,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "auto_blind_tests.rs"]
+mod blind_tests;
