@@ -76,3 +76,9 @@ Append-only. Newest entries at the bottom.
 - Port of claude-swap v1.4-v1.5: login ownership by the ids in `claudeAiOauth` (a relabelled config never sends one account's tokens to another), Claude Code's account dialog switched off for `launch` (and `-p --allow-account-switch` on 2.1.341+), `list --usable-first`, a weekly stand-in for the 7d column and status line, `auto` threshold/margin ranges and blind/stale handling after a 429, `[usage] request_log`, an idle account's token refreshed only after a 401, and the new `tokens` command with its switch journal `switches.jsonl`.
 - `tests/claude_safety.rs`: two assertions follow the usage-first order (the stored token is asked once before any refresh); the safety rules they pin are unchanged.
 - Not ported yet: `login --new` (scratch `claude auth login` sign-in).
+
+## [2026-12-12] release | v0.7.1
+
+- Per-profile renewal-date override (collab 20261210-181107-renewal-override).
+- Windows: replacing `~/.claude/.credentials.json` (or any account file) is retried for ~2 s while another process, such as a running Claude Code or an antivirus scan, holds it open without delete sharing (`Access is denied (os error 5)`). `auth::persist_with_retry`, used by `atomic_write_private` and the account `WriteBatch` commit and rollback.
+- `auto`: a failed switch is reported and retried at the next check instead of ending the loop; `--once` still returns the error.

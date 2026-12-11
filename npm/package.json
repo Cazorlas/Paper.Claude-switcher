@@ -1,6 +1,6 @@
 {
   "name": "paper-claude-switch",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Multi-account switcher for Claude Code (CLI and VS Code extension) with a usage dashboard, a per-account token report and automatic switching before the usage limit",
   "license": "MIT",
   "repository": "github:Cazorlas/Paper.Claude-switcher",
