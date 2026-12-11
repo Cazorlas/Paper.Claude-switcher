@@ -563,28 +563,54 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                         format!("auto: would switch {summary}"),
                     );
                     Some(EXIT_NOTHING_TO_DO)
-                } else if apply(&current, &alias)? {
-                    last_switch = Some(Instant::now());
-                    if trigger == Trigger::ActiveStale {
-                        // Left blind: do not come back until it is read again.
-                        untrusted.insert(current.clone());
-                        left_at.insert(current.clone(), auth::now_unix_secs());
-                    }
-                    emit(
-                        &opts,
-                        "switched",
-                        detail,
-                        color::success(&format!("auto: switched {summary}")),
-                    );
-                    Some(exit)
                 } else {
-                    emit(
-                        &opts,
-                        "raced",
-                        detail,
-                        color::dim("auto: active profile changed under us; re-checking"),
-                    );
-                    None
+                    // A failed switch (e.g. Claude Code holding the credentials
+                    // file) keeps the loop alive like a failed tick: the store
+                    // rolled back, so stay on `current` and retry next tick.
+                    let applied = match apply(&current, &alias) {
+                        Ok(applied) => Some(applied),
+                        Err(e) if !opts.once => {
+                            emit(
+                                &opts,
+                                "error",
+                                serde_json::json!({
+                                    "message": format!("switching to '{alias}': {e:#}")
+                                }),
+                                color::error(&format!(
+                                    "auto: switching to '{alias}' failed, retrying next check: {e:#}"
+                                )),
+                            );
+                            None
+                        }
+                        Err(e) => return Err(e),
+                    };
+                    match applied {
+                        None => None,
+                        Some(true) => {
+                            last_switch = Some(Instant::now());
+                            if trigger == Trigger::ActiveStale {
+                                // Left blind: do not come back until it is read again.
+                                untrusted.insert(current.clone());
+                                left_at.insert(current.clone(), auth::now_unix_secs());
+                            }
+                            emit(
+                                &opts,
+                                "switched",
+                                detail,
+                                color::success(&format!("auto: switched {summary}")),
+                            );
+                            Some(exit)
+                        }
+                        Some(false) => {
+                            emit(
+                                &opts,
+                                "raced",
+                                detail,
+                                color::dim("auto: active profile changed under us; re-checking"),
+                            );
+                            None
+                        }
+                    }
                 }
             }
         };

@@ -617,14 +617,17 @@ impl WriteBatch {
         // Stage every replacement and rollback copy before the first rename.
         for index in 0..self.files.len() {
             let file = &mut self.files[index];
-            let result = file.staged.take().expect("staged write").persist(&file.path);
+            let result =
+                crate::auth::persist_with_retry(file.staged.take().expect("staged write"), &file.path);
             if let Err(error) = result {
                 let error = anyhow::Error::new(error.error)
                     .context(format!("atomically replacing {}", file.path.display()));
                 let mut failures = Vec::new();
                 for file in self.files[..index].iter_mut().rev() {
                     let result = match file.original.take() {
-                        Some(original) => original.persist(&file.path).map(|_| ()).map_err(|e| e.error),
+                        Some(original) => crate::auth::persist_with_retry(original, &file.path)
+                            .map(|_| ())
+                            .map_err(|e| e.error),
                         None => fs::remove_file(&file.path),
                     };
                     if let Err(restore_error) = result {

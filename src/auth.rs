@@ -118,12 +118,51 @@ fn atomic_write_private_inner(
     tmp.as_file()
         .sync_all()
         .with_context(|| format!("syncing temporary file for {}", path.display()))?;
-    tmp.persist(path)
+    persist_with_retry(tmp, path)
         .map_err(|err| err.error)
         .with_context(|| format!("atomically replacing {}", path.display()))?;
     #[cfg(windows)]
     harden_windows_acl(path, false)?;
     Ok(())
+}
+
+/// Whether a failed rename onto `path` is worth retrying: on Windows another
+/// process (a running Claude Code, an antivirus scan) that briefly holds the
+/// target open without FILE_SHARE_DELETE makes the replace fail with
+/// ERROR_ACCESS_DENIED (5) or ERROR_SHARING_VIOLATION (32) until it lets go.
+pub(crate) fn is_transient_replace_error(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5) | Some(32) | Some(33))
+}
+
+const PERSIST_ATTEMPTS: u32 = 20;
+const PERSIST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// `NamedTempFile::persist`, retried for about two seconds while the target is
+/// transiently locked by another process.
+pub(crate) fn persist_with_retry<F>(
+    mut tmp: tempfile::NamedTempFile<F>,
+    path: &Path,
+) -> std::result::Result<F, tempfile::PersistError<F>> {
+    let mut attempt = 1;
+    loop {
+        match tmp.persist(path) {
+            Ok(file) => return Ok(file),
+            Err(error)
+                if attempt < PERSIST_ATTEMPTS && is_transient_replace_error(&error.error) =>
+            {
+                tracing::debug!(
+                    path = %path.display(),
+                    attempt,
+                    error = %error.error,
+                    "replace locked; retrying"
+                );
+                tmp = error.file;
+                attempt += 1;
+                std::thread::sleep(PERSIST_RETRY_DELAY);
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 #[cfg(any(windows, test))]
@@ -885,6 +924,34 @@ mod tests {
             Some(&root.path().join("missing-owned")),
             true
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn persist_waits_out_a_target_another_process_briefly_holds_open() {
+        use std::io::Write as _;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(".credentials.json");
+        std::fs::write(&target, b"old").unwrap();
+        // Read + write sharing but no FILE_SHARE_DELETE, like a reader that
+        // blocks the rename-over until it closes the file.
+        let holder = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1 | 0x2)
+            .open(&target)
+            .unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            drop(holder);
+        });
+
+        let mut tmp = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        tmp.write_all(b"new").unwrap();
+        persist_with_retry(tmp, &target).expect("persist after the holder lets go");
+        release.join().unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
     }
 
     #[cfg(windows)]
