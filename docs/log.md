@@ -82,3 +82,7 @@ Append-only. Newest entries at the bottom.
 - Per-profile renewal-date override (collab 20261210-181107-renewal-override).
 - Windows: replacing `~/.claude/.credentials.json` (or any account file) is retried for ~2 s while another process, such as a running Claude Code or an antivirus scan, holds it open without delete sharing (`Access is denied (os error 5)`). `auth::persist_with_retry`, used by `atomic_write_private` and the account `WriteBatch` commit and rollback.
 - `auto`: a failed switch is reported and retried at the next check instead of ending the loop; `--once` still returns the error.
+
+## [2026-12-14] release | v0.7.2
+
+- TUI: every usage gauge draws the same bar length; the used/left percentages after the bar are padded to three cells, so a gauge at 0% / 100% is no longer one cell shorter.
