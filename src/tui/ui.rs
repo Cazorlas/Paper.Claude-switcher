@@ -1499,7 +1499,9 @@ fn render_usage_gauge(
     // Row 1: block-char bar  "5h  ████████░░|░░░░░░░  25% used  75% left"
     let gauge_area = Rect { height: 1, ..area };
     let label_text = format!("{label}  ");
-    let suffix = format!("  {used:.0}% used  {remaining_pct:.0}% left");
+    // Fixed-width percentages so every gauge's bar has the same length,
+    // whatever the numbers ("  0% used  100% left" vs " 99% used    1% left").
+    let suffix = format!("  {used:>3.0}% used  {remaining_pct:>3.0}% left");
     let bar_width = (gauge_area.width as usize)
         .saturating_sub(label_text.len())
         .saturating_sub(suffix.len());
