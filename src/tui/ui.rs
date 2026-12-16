@@ -485,7 +485,12 @@ fn render_account_table(f: &mut Frame, app: &mut App, area: Rect) {
                         })
                         .unwrap_or_else(|| "--".into());
                     let r5_ts = u.primary.as_ref().and_then(|w| w.resets_at);
-                    let r5 = r5_ts.map(format_reset_short).unwrap_or_else(|| "--".into());
+                    // A 5h window with no reset time has not opened yet: it starts on the first message.
+                    let r5 = match (&u.primary, r5_ts) {
+                        (_, Some(ts)) => format_reset_short(ts),
+                        (Some(_), None) => "not started".into(),
+                        (None, None) => "--".into(),
+                    };
                     let r5c = r5_ts.map(|ts| reset_color(ts - now)).unwrap_or(DIM);
                     let r7_ts = u.secondary.as_ref().and_then(|w| w.resets_at);
                     let r7 = r7_ts.map(format_reset_short).unwrap_or_else(|| "--".into());
