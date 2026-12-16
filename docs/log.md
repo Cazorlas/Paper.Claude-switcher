@@ -90,3 +90,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-16] release | v0.7.3
 
 - TUI: the 5h Reset cell says `not started` when Claude reports a 5h window with no reset time (no message sent since the last window ended), instead of `--`, which read as missing data.
+
+## [2026-12-16] release | v0.7.4
+
+- TUI: when the 5h window has not opened, the 5h Reset cell shows `~` and the time it would reset if a message were sent now (now + 5h), instead of `not started`.
