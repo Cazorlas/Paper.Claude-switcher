@@ -86,3 +86,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-14] release | v0.7.2
 
 - TUI: every usage gauge draws the same bar length; the used/left percentages after the bar are padded to three cells, so a gauge at 0% / 100% is no longer one cell shorter.
+
+## [2026-12-16] release | v0.7.3
+
+- TUI: the 5h Reset cell says `not started` when Claude reports a 5h window with no reset time (no message sent since the last window ended), instead of `--`, which read as missing data.
