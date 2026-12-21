@@ -94,3 +94,7 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-16] release | v0.7.4
 
 - TUI: when the 5h window has not opened, the 5h Reset cell shows `~` and the time it would reset if a message were sent now (now + 5h), instead of `not started`.
+
+## [2026-12-22] update | identity 2.1.354; v0.7.5
+
+- [[claude-api-identity]]: changelog checked through 2.1.354, no credential path, token format or usage/reset endpoint change. Notes for switching users: 2.1.347 starts asking in VS Code and background sessions too before a conversation continues on a different account (rolling out); 2.1.352 stops Claude Desktop overwriting the signed-in account in `~/.claude.json`; 2.1.354 recovers from a leftover `.oauth_refresh.lock` folder that has a file in it (the switcher still stops with "removing stale lock" on such a folder).
