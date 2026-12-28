@@ -92,11 +92,11 @@ pub(crate) fn list(projects: &Path, cutoff: f64) -> (Vec<TranscriptFile>, Vec<Tr
     (mains, subs)
 }
 
-fn is_jsonl(path: &Path) -> bool {
+pub(crate) fn is_jsonl(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "jsonl")
 }
 
-fn mtime_of(meta: &fs::Metadata) -> Option<f64> {
+pub(crate) fn mtime_of(meta: &fs::Metadata) -> Option<f64> {
     let modified = meta.modified().ok()?;
     Some(modified.duration_since(UNIX_EPOCH).ok()?.as_secs_f64())
 }
@@ -199,6 +199,7 @@ pub(crate) fn project_of(cwd: Option<&str>, home: &HomeKey) -> String {
 pub(crate) struct Parsed {
     pub ts: f64,
     pub project: String,
+    pub sidechain: bool,
     pub kind: Kind,
 }
 
@@ -248,14 +249,15 @@ pub(crate) fn parse_line(line: &[u8], home: &HomeKey) -> Option<Parsed> {
         Shape::Obj(m) => Some(m),
         Shape::Other => return None,
     };
+    let sidechain = record.is_sidechain.is_true();
     let kind = if is_user {
-        let plain = !record.is_meta.is_true() && !record.is_sidechain.is_true();
+        let plain = !record.is_meta.is_true() && !sidechain;
         Kind::User { typed: user_typed(message.as_ref(), plain)? }
     } else {
         Kind::Assistant { reply: assistant_reply(message)? }
     };
     let project = project_of(record.cwd.as_str(), home);
-    Some(Parsed { ts, project, kind })
+    Some(Parsed { ts, project, sidechain, kind })
 }
 
 /// False only when the line cannot be a user or assistant record: such a
@@ -763,7 +765,7 @@ mod tests {
             Kind::Assistant { reply: reference_reply(message)? }
         };
         let project = project_of(obj.get("cwd").and_then(Value::as_str), home);
-        Some(Parsed { ts, project, kind })
+        Some(Parsed { ts, project, sidechain: flag("isSidechain"), kind })
     }
 
     fn reference_reply(message: Option<&Map<String, Value>>) -> Option<Option<Reply>> {

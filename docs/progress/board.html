@@ -20,6 +20,17 @@ code{font-family:var(--mono);font-size:13px}
 </style>
 <main>
 <header><h1>paper-claude-switch</h1><p class="sub">Progress board. Branch <code>collab/main/claude-switch</code>. Newest task on top.</p></header>
+<section id="fewer-switches">
+<h2>Fewer costly switches: the TUI asks, <code>auto</code> counts every switch; v0.7.7</h2>
+<p class="sub">Started 2026-12-28. Collab session <code>20261228-092711-fewer-switches</code>, Claude worker (the Codex sandbox cannot link Rust here), one task at a time for RAM.</p>
+<div class="wrap"><table>
+<tr><th>Task</th><th>What</th><th>Status</th></tr>
+<tr><td>T1</td><td>32 red tests (17 fail, 15 pass on today's behaviour), locked. Reproduced: <code>auto --once</code> switched 60 s after another switch.</td><td><span class="st done">done</span></td></tr>
+<tr><td>T2</td><td><code>auto</code> cooldown reads the switch journal and applies to <code>--once</code>.</td><td><span class="st done">done</span></td></tr>
+<tr><td>T3</td><td>TUI question before a costly switch, background scan of recent sessions (0.3-0.5 s on 13,000 transcripts). Checked in a real terminal on fake accounts.</td><td><span class="st done">done</span></td></tr>
+<tr><td>Release</td><td>v0.7.7. Full suite: 514 passed, 0 failed.</td><td><span class="st done">done</span></td></tr>
+</table></div>
+</section>
 <section id="claude-2-1-358">
 <h2>Refresh Claude Code request identity to 2.1.358; v0.7.6</h2>
 <p class="sub">Started 2026-12-28. Mechanical version change plus a README note, handled directly.</p>

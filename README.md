@@ -75,7 +75,7 @@ No restart needed: Claude Code re-reads its credential file when it changes, so 
 
 Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after the login moved to another account stops at "This session belongs to another account". `launch` switches on purpose, so it starts `claude` with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` (unless you set it yourself) and, for a `-p` run that continues a session on Claude Code 2.1.341 or later, adds `--allow-account-switch`. For `auto` or plain `use` switching, set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` in your shell or under `env` in `~/.claude/settings.json`.
 
-**A switch makes open sessions send their context again.** The conversation itself is kept, but Anthropic's prompt cache belongs to one account, so the first message of each open session after a switch writes nearly its whole context to the new account's cache. That counts toward the new account's usage; the next messages read from the cache again. The switcher cannot carry the cache over. To keep it cheap, switch when few long sessions are open, and run `/compact` (before the switch) or `/clear` in long ones. `paper-claude-switch tokens` shows the tokens sent per account.
+**A switch makes open sessions send their context again.** The conversation itself is kept, but Anthropic's prompt cache belongs to one account, so the first message of each open session after a switch writes nearly its whole context to the new account's cache. That counts toward the new account's usage; the next messages read from the cache again. The switcher cannot carry the cache over. To keep it cheap, switch when few long sessions are open, and run `/compact` (before the switch) or `/clear` in long ones. The `tui` asks before it switches to another account when the last switch was less than 15 minutes ago or when sessions had a reply in the last hour, and shows how much context those sessions would send again. `paper-claude-switch tokens` shows the tokens sent per account.
 
 `use <n>` uses the numbers shown by `list` (alphabetical by alias); a profile literally named `2` wins over position 2.
 
@@ -150,7 +150,7 @@ paper-claude-switch --json auto --once      # one check, for cron / Task Schedul
 | `--threshold` | 90 | switch when the 5h or 7d window reaches this used % (40 to 99.9) |
 | `--margin` | 10 | target must be at least this many points below the active account (0 to 50) |
 | `--interval` | 60 | seconds between checks |
-| `--cooldown` | 300 | minimum seconds between two switches |
+| `--cooldown` | 300 | minimum seconds since the last switch, manual ones included, before `auto` switches again; applies to `--once` too, and also holds back a switch from an account at its limit |
 | `--once` | off | single check, then exit |
 | `--dry-run` | off | report only |
 
@@ -162,7 +162,7 @@ How it decides:
 4. If every account is exhausted it backs off to a 10-minute cadence. Usage-check errors keep the current account and retry.
 5. If Claude's usage endpoint rate-limits the active account (HTTP 429), its last reading stops changing. A frozen reading already at the threshold is acted on at once. Below the threshold, `auto` waits until the reading is 5 minutes plus two intervals old, then moves only to an account it read during that same check, with room below `threshold - margin`. With no such account it stays (`no-verified-target`, exit `2`). An account left this way is not picked again until it has been read again, unless the active one is at its limit.
 
-`--once` exit codes: `0` switched, `1` error, `2` nothing to do (including waiting on a rate-limited reading), `3` blocked (no viable target). With `--json` each event is one JSON line.
+`--once` exit codes: `0` switched, `1` error, `2` nothing to do (including waiting on a rate-limited reading) or in cooldown, `3` blocked (no viable target). With `--json` each event is one JSON line.
 
 ### Keeping it running
 

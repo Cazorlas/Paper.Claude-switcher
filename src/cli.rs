@@ -82,7 +82,7 @@ Examples:
         /// Seconds between checks
         #[arg(long, default_value_t = 60)]
         interval: u64,
-        /// Minimum seconds between two switches
+        /// Minimum seconds since the last switch, manual ones included (also with --once)
         #[arg(long, default_value_t = 300)]
         cooldown: u64,
         /// Check once and exit (for cron/scripts)

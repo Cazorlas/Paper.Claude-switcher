@@ -19,10 +19,30 @@ use crate::profile::{
     cmd_delete, list_profiles, profile_auth_path, read_current, rename_profile,
     switch_profile, sync_current_from_live, validate_alias,
 };
+use crate::tokens::journal;
+use crate::tokens::open_sessions::{self, OpenSessions};
 use crate::usage::{
     Refresh, UsageError, UsageInfo, fetch_usage_retried,
     fetch_usage_retried_force, fetch_usage_retried_unattended,
 };
+
+/// A switch less than this after the previous one asks first.
+const RECENT_SWITCH_SECS: f64 = 15.0 * 60.0;
+/// Time between two starts of the background scan of the open sessions.
+const OPEN_SCAN_EVERY: Duration = Duration::from_secs(60);
+
+fn now_secs() -> f64 {
+    chrono::Utc::now().timestamp_millis() as f64 / 1000.0
+}
+
+/// Whole minutes since the last switch in the journal, when it is recent. A
+/// switch after now (the clock moved back) is ignored.
+fn recent_switch_mins() -> Option<u64> {
+    let now = now_secs();
+    let switches = journal::read(&auth::app_home().ok()?);
+    let ago = now - switches.iter().map(|s| s.ts).rfind(|ts| *ts <= now)?;
+    (ago < RECENT_SWITCH_SECS).then_some((ago / 60.0) as u64)
+}
 
 async fn with_usage_limiter<T>(limiter: &Semaphore, operation: impl Future<Output = T>) -> T {
     let _permit = limiter
@@ -142,6 +162,12 @@ pub enum ConfirmAction {
         ends_at: Option<String>,
         clears_weekly: bool,
     },
+    /// Switch to `alias` although it costs open sessions their prompt cache.
+    Switch {
+        alias: String,
+        last_switch_mins: Option<u64>,
+        open: OpenSessions,
+    },
 }
 
 /// Starts a claim for (alias, request id). Injectable so tests never reach the real endpoint.
@@ -228,6 +254,11 @@ pub struct App {
     pending_switches: tokio::sync::mpsc::Receiver<SwitchCompletion>,
     switch_sender: tokio::sync::mpsc::Sender<SwitchCompletion>,
     switching_alias: Option<String>,
+    /// Last finished scan of the open sessions; None before the first one.
+    pub open_sessions: Option<OpenSessions>,
+    /// The scan now running. Dropping it makes that scan stop.
+    open_scan: Option<tokio::sync::oneshot::Receiver<OpenSessions>>,
+    next_open_scan: Option<Instant>,
     /// Starts a reset claim; replaced by a fake in every test.
     pub claimer: ResetClaimer,
     /// Accounts with a reset claim on its way.
@@ -293,6 +324,9 @@ impl App {
             pending_switches: switch_rx,
             switch_sender: switch_tx,
             switching_alias: None,
+            open_sessions: None,
+            open_scan: None,
+            next_open_scan: None,
             claimer: default_reset_claimer(),
             reset_in_flight: BTreeSet::new(),
             reset_unknown: BTreeSet::new(),
@@ -1296,15 +1330,55 @@ impl App {
     }
 
     pub fn switch_selected(&mut self) {
-        let Some(alias) = self
+        let Some((alias, is_current)) = self
             .selected_account_idx()
             .and_then(|idx| self.accounts.get(idx))
-            .map(|entry| entry.alias.clone())
+            .map(|entry| (entry.alias.clone(), entry.is_current))
         else {
             self.set_status_error("No account selected".to_string(), 3);
             return;
         };
+        if !is_current && !self.switch_in_flight() {
+            let last_switch_mins = recent_switch_mins();
+            let open = self.open_sessions.unwrap_or_default();
+            if last_switch_mins.is_some() || open.count > 0 {
+                self.confirm = Some(ConfirmAction::Switch { alias, last_switch_mins, open });
+                return;
+            }
+        }
         self.start_switch(alias);
+    }
+
+    /// Take the result of a finished scan of the open sessions and start the
+    /// next one when it is due, never two at once.
+    fn poll_open_sessions(&mut self) {
+        use tokio::sync::oneshot::error::TryRecvError;
+
+        if let Some(rx) = &mut self.open_scan {
+            match rx.try_recv() {
+                Ok(open) => self.open_sessions = Some(open),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Closed) => {}
+            }
+            self.open_scan = None;
+        }
+        let now = Instant::now();
+        if self.next_open_scan.is_some_and(|next| now < next) {
+            return;
+        }
+        self.next_open_scan = Some(now + OPEN_SCAN_EVERY);
+        let Ok(paths) = crate::claude_usage::paths() else {
+            return;
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.open_scan = Some(rx);
+        tokio::task::spawn_blocking(move || {
+            // The runtime waits for this task on exit, so it ends as soon as
+            // the closing TUI has dropped the receiver.
+            let open =
+                open_sessions::scan_while(&paths.config_home, now_secs(), || !tx.is_closed());
+            let _ = tx.send(open);
+        });
     }
 
     fn start_switch(&mut self, alias: String) {
@@ -1460,6 +1534,7 @@ impl App {
         match action {
             ConfirmAction::DiscardSettings => return true,
             ConfirmAction::UseReset { alias, .. } => self.start_reset_claim(alias),
+            ConfirmAction::Switch { alias, .. } => self.start_switch(alias),
             ConfirmAction::Delete(alias) => match cmd_delete(&alias) {
                 Ok(()) => {
                     self.set_status(format!("Deleted {alias} (recoverable)"), 3);
@@ -1857,6 +1932,7 @@ async fn run_app(
         }
         app.poll_results();
         app.poll_update();
+        app.poll_open_sessions();
         app.tick();
         app.run_due_auto_refresh();
 
@@ -2435,6 +2511,10 @@ fn char_to_byte(s: &str, char_pos: usize) -> usize {
 }
 
 #[cfg(test)]
+#[path = "switch_confirm_tests.rs"]
+mod switch_confirm_tests;
+
+#[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
@@ -3011,7 +3091,7 @@ mod tests {
     /// Isolate `PAPER_CLAUDE_SWITCH_HOME`/`CLAUDE_CONFIG_DIR` for tests that touch
     /// profiles or the live login, so they never reach the real `~/.claude`. Serialized via the shared env lock so it can't race sibling
     /// tests that also relocate these variables.
-    struct EnvHome {
+    pub(super) struct EnvHome {
         _lock: std::sync::MutexGuard<'static, ()>,
         _dir: tempfile::TempDir,
         prev_cs: Option<std::ffi::OsString>,
@@ -3019,7 +3099,7 @@ mod tests {
     }
 
     impl EnvHome {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let lock = crate::profile::TEST_ENV_LOCK
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());

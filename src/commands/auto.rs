@@ -2,6 +2,7 @@
 //! Claude Code hits its usage limit (the claude-swap `cswap auto` model).
 
 use super::profile::{score_profile_candidates};
+use crate::tokens::journal;
 use crate::{auth, cache, claude_store, claude_usage, color, config, profile, usage};
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -39,6 +40,19 @@ pub(crate) fn verified(s: ReadState, tick_start: i64) -> bool {
 /// `left_at` (and is not paused).
 pub(crate) fn still_untrusted(s: ReadState, left_at: i64) -> bool {
     s.paused || s.fetched_at.is_none_or(|t| t <= left_at)
+}
+
+/// The last switch is less than `cooldown` before `now` (seconds). A switch
+/// after `now` (the clock moved back) is ignored.
+pub(crate) fn in_cooldown(last_switch_ts: Option<f64>, now: f64, cooldown: Duration) -> bool {
+    last_switch_ts.is_some_and(|ts| ts <= now && now - ts < cooldown.as_secs_f64())
+}
+
+/// When the live account was last switched, by anyone, at or before `now`
+/// (seconds), from the switch journal.
+fn last_journal_switch(now: f64) -> Option<f64> {
+    let switches = journal::read(&auth::app_home().ok()?);
+    switches.iter().map(|s| s.ts).rfind(|ts| *ts <= now)
 }
 
 /// Why `auto` switches.
@@ -465,7 +479,11 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                 "the live Claude account is not a saved profile; run `paper-claude-switch login` first"
             );
         };
-        let in_cooldown = last_switch.is_some_and(|t| t.elapsed() < opts.cooldown);
+        // The journal has every switch, manual ones too; our own `Instant`
+        // still counts when the journal cannot be written.
+        let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+        let cooling = last_switch.is_some_and(|t| t.elapsed() < opts.cooldown)
+            || in_cooldown(last_journal_switch(now), now, opts.cooldown);
 
         let decision = match tick(&opts, &current, &mut untrusted, &mut left_at).await {
             Err(e) => {
@@ -547,14 +565,14 @@ pub(crate) async fn auto_cmd(opts: AutoOptions) -> Result<()> {
                 let summary = format!(
                     "'{current}' ({from_pressure:.0}%) -> '{alias}' ({to_pressure:.0}%)"
                 );
-                if in_cooldown && !opts.once {
+                if cooling {
                     emit(
                         &opts,
                         "cooldown",
                         detail,
                         color::dim(&format!("auto: want {summary} but in cooldown")),
                     );
-                    None
+                    Some(EXIT_NOTHING_TO_DO)
                 } else if opts.dry_run {
                     emit(
                         &opts,
@@ -718,3 +736,7 @@ mod tests {
 #[cfg(test)]
 #[path = "auto_blind_tests.rs"]
 mod blind_tests;
+
+#[cfg(test)]
+#[path = "auto_cooldown_tests.rs"]
+mod auto_cooldown_tests;

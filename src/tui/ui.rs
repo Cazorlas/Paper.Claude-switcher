@@ -18,6 +18,8 @@ use crate::claude_usage::PlanKind;
 use crate::output::{
     format_local_time, format_reset_short, format_reset_time,
 };
+use crate::tokens::open_sessions::OpenSessions;
+use crate::tokens::report::human;
 use crate::usage::{UsageInfo, is_available};
 
 fn status_message_color(is_error: bool) -> Color {
@@ -1199,7 +1201,9 @@ fn render_status_bar(f: &mut Frame, app: &mut App, area: Rect) {
                 ends_at,
                 clears_weekly,
             } => use_reset_prompt(alias, label, *resets_left, ends_at.as_deref(), *clears_weekly),
-
+            super::app::ConfirmAction::Switch { alias, last_switch_mins, open } => {
+                switch_prompt(alias, *last_switch_mins, *open)
+            }
         };
         let line = Line::from(Span::styled(
             msg.clone(),
@@ -1795,6 +1799,24 @@ pub(crate) fn use_reset_prompt(
         .unwrap_or_default();
     let weekly = if clears_weekly { "" } else { " · does not clear the 7d limit" };
     format!("Use a reset for '{alias}'? {label} · {resets_left} left{until}{weekly} (y/n)")
+}
+
+/// Status-bar text for `ConfirmAction::Switch`.
+pub(crate) fn switch_prompt(
+    alias: &str,
+    last_switch_mins: Option<u64>,
+    open: OpenSessions,
+) -> String {
+    let last = last_switch_mins.map(|mins| match mins {
+        0 => "last <1m ago".to_string(),
+        _ => format!("last {mins}m ago"),
+    });
+    let sessions = (open.count > 0).then(|| {
+        let noun = if open.count == 1 { "session resends" } else { "sessions resend" };
+        format!("{} recent {noun} ~{}", open.count, human(open.context_tokens))
+    });
+    let why: Vec<String> = last.into_iter().chain(sessions).collect();
+    format!("Switch to '{alias}'? {} (y/n)", why.join(" · "))
 }
 
 #[cfg(test)]

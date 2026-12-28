@@ -8,6 +8,7 @@
 //! basenames.
 
 pub mod journal;
+pub mod open_sessions;
 pub mod report;
 mod transcript;
 

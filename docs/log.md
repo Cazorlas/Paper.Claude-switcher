@@ -103,3 +103,10 @@ Append-only. Newest entries at the bottom.
 
 - [[claude-api-identity]]: changelog checked through 2.1.358, no credential path, token format or usage/reset endpoint change.
 - Measured from this machine's transcripts and `switches.jsonl` (2026-12-11 to 2026-12-28, 69 switches): the prompt cache does not follow a switch. The first request after a switch reused a median 12% of the previous context and wrote a median 167k tokens (379 requests); within one account the median reuse is 100% (140,026 requests). Caches are isolated per organization on Anthropic's side, so the switcher cannot carry one over; only fewer switches save it. README "Everyday use" explains it.
+
+## [2026-12-28] release | v0.7.7
+
+- Why: a switch makes open sessions write their context to the new account's cache (see v0.7.6). The switches close together on this machine were made by hand in the TUI (logs 2026-12-26 to 2026-12-28: 10 of 10), not by `auto`.
+- TUI: `u` on another account asks first when the last switch in `switches.jsonl` is less than 15 minutes old, or when main sessions had a reply in the last hour (the prompt cache's lifetime). It names the sessions and the context they would send again. `src/tokens/open_sessions.rs` reads transcript tails (256 KiB, then 1 and 4 MiB) in the background every 60 s; the modification times come from the directory listing (0.3-0.5 s for 13,000 transcripts, against 2-4 s when each file is opened). The CLI `use` and `launch`, and launching from the TUI, do not ask.
+- `auto`: `--cooldown` counts every switch in the journal, manual ones too, and applies to `--once` (event `cooldown`, exit 2). Before, only the loop's own switches counted and `--once` had no cooldown.
+- Tests: `tests/auto_cooldown.rs`, `tests/open_sessions.rs`, `src/commands/auto_cooldown_tests.rs`, `src/tui/switch_confirm_tests.rs`.
