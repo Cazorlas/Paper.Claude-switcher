@@ -75,6 +75,8 @@ No restart needed: Claude Code re-reads its credential file when it changes, so 
 
 Since Claude Code 2.1.339, continuing a session (`--resume`, `--continue`) after the login moved to another account stops at "This session belongs to another account". `launch` switches on purpose, so it starts `claude` with `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` (unless you set it yourself) and, for a `-p` run that continues a session on Claude Code 2.1.341 or later, adds `--allow-account-switch`. For `auto` or plain `use` switching, set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` in your shell or under `env` in `~/.claude/settings.json`.
 
+**A switch makes open sessions send their context again.** The conversation itself is kept, but Anthropic's prompt cache belongs to one account, so the first message of each open session after a switch writes nearly its whole context to the new account's cache. That counts toward the new account's usage; the next messages read from the cache again. The switcher cannot carry the cache over. To keep it cheap, switch when few long sessions are open, and run `/compact` (before the switch) or `/clear` in long ones. `paper-claude-switch tokens` shows the tokens sent per account.
+
 `use <n>` uses the numbers shown by `list` (alphabetical by alias); a profile literally named `2` wins over position 2.
 
 ## Manage accounts
@@ -203,7 +205,7 @@ To use a reset from the switcher, open the account menu (Enter on the account) a
 
 Anthropic only reveals this to Claude Code itself, so the usage request identifies as Claude Code (`User-Agent: claude-cli/<version>`, `x-app: cli`). If Anthropic starts expecting a newer Claude Code version, set `CS_CLAUDE_CODE_VERSION` (for example to the output of `claude --version`) until paper-claude-switch is updated.
 
-The default request identity is Claude Code **2.1.354**, matching Anthropic's [latest changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) when checked on 2026-12-22. This updates the identity used for usage and reset requests; it does not install or update Claude Code.
+The default request identity is Claude Code **2.1.358**, matching Anthropic's [latest changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) when checked on 2026-12-28. This updates the identity used for usage and reset requests; it does not install or update Claude Code.
 
 ## How it works
 

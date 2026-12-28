@@ -98,3 +98,8 @@ Append-only. Newest entries at the bottom.
 ## [2026-12-22] update | identity 2.1.354; v0.7.5
 
 - [[claude-api-identity]]: changelog checked through 2.1.354, no credential path, token format or usage/reset endpoint change. Notes for switching users: 2.1.347 starts asking in VS Code and background sessions too before a conversation continues on a different account (rolling out); 2.1.352 stops Claude Desktop overwriting the signed-in account in `~/.claude.json`; 2.1.354 recovers from a leftover `.oauth_refresh.lock` folder that has a file in it (the switcher still stops with "removing stale lock" on such a folder).
+
+## [2026-12-28] update | identity 2.1.358; v0.7.6
+
+- [[claude-api-identity]]: changelog checked through 2.1.358, no credential path, token format or usage/reset endpoint change.
+- Measured from this machine's transcripts and `switches.jsonl` (2026-12-11 to 2026-12-28, 69 switches): the prompt cache does not follow a switch. The first request after a switch reused a median 12% of the previous context and wrote a median 167k tokens (379 requests); within one account the median reuse is 100% (140,026 requests). Caches are isolated per organization on Anthropic's side, so the switcher cannot carry one over; only fewer switches save it. README "Everyday use" explains it.
